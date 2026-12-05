@@ -91,7 +91,8 @@ export function cloudConfigProblems(env: Env = process.env): string[] {
   try {
     const d = new URL(env.DATABASE_URL ?? "");
     const mode = d.searchParams.get("sslmode") ?? "";
-    if (!/^postgres(ql)?:$/.test(d.protocol) || LOCAL_HOSTS.has(d.hostname) || !TLS_MODES.has(mode)) bad.push("DATABASE_URL");
+    // `uselibpqcompat` menurunkan `sslmode=require` di node-postgres menjadi tanpa verifikasi sertifikat → ditolak.
+    if (!/^postgres(ql)?:$/.test(d.protocol) || LOCAL_HOSTS.has(d.hostname) || !TLS_MODES.has(mode) || d.searchParams.has("uselibpqcompat")) bad.push("DATABASE_URL");
   } catch {
     bad.push("DATABASE_URL");
   }

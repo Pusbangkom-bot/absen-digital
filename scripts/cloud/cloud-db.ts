@@ -12,14 +12,18 @@
  *   CLOUD_DB_OWNER_URL=postgresql://…  (endpoint DIRECT, role pemilik; sslmode=require)
  *   CLOUD_DB_ALLOW_HOST=<host persis>, CLOUD_DB_ALLOW_DATABASE=<nama>, CLOUD_DB_ALLOW_ROLE=<role pemilik>
  *   CLOUD_APP_BASE_URL=https://…netlify.app   (hanya untuk seed: alamat yang dicatat di berkas kredensial)
- * Verifikasi: URL kanonis (TLS wajib, host/DB/role = allowlist, bukan host lokal), lalu identitas koneksi NYATA
- * (`current_database()`, `current_user`, `pg_stat_ssl.ssl`, server ≥ PG 18). Tidak ada reset/drop/`migrate dev`/`db push`.
+ * Verifikasi: URL kanonis (TLS wajib, host/DB/role = allowlist, bukan host lokal), lalu TLS pada SOCKET KLIEN yang
+ * nyata (terenkripsi, sertifikat terverifikasi CA, hostname cocok, TLS ≥ 1.2) dan identitas koneksi NYATA
+ * (`current_database()`, `current_user`, server ≥ PG 18). Tidak ada reset/drop/`migrate dev`/`db push`.
+ * M9.3 hotfix: `pg_stat_ssl` TIDAK dipakai sebagai bukti TLS — di Neon ia menggambarkan hop internal proxy→compute
+ * (selalu `false`), bukan koneksi klien→proxy. Koneksi migrasi Prisma dipaksa `sslaccept=strict` (verifikasi sertifikat).
  * Tidak ada nilai rahasia yang dicetak.
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { checkServerIdentity, type PeerCertificate } from "node:tls";
 import { Client } from "pg";
 import { redactSecrets } from "../lib/db-guard";
 
@@ -71,24 +75,73 @@ export function confirmationOk(t: Pick<CloudTarget, "database" | "host">, argv: 
   return argv.includes(`--konfirmasi=${t.database}@${t.host}`);
 }
 
-async function connect(t: CloudTarget, readOnly: boolean): Promise<Client> {
-  const c = new Client({ host: t.host, port: t.port, database: t.database, user: t.role, password: t.password, ssl: { rejectUnauthorized: true }, application_name: "absen-cloud-db" });
+const TLS_VERSIONS = new Set(["TLSv1.2", "TLSv1.3"]);
+
+/** Opsi TLS node-postgres: verifikasi CA + hostname (SNI eksplisit), minimal TLS 1.2. Ekspor untuk uji unit. */
+export function cloudTlsOptions(host: string): { rejectUnauthorized: true; servername: string; minVersion: "TLSv1.2" } {
+  return { rejectUnauthorized: true, servername: host, minVersion: "TLSv1.2" };
+}
+
+/** Bentuk minimal `tls.TLSSocket` yang diperiksa (memudahkan uji tanpa jaringan). */
+export interface TransportLike {
+  encrypted?: unknown;
+  authorized?: unknown;
+  authorizationError?: unknown;
+  getProtocol?: () => string | null;
+  getPeerCertificate?: () => PeerCertificate | Record<string, never> | null;
+}
+
+/**
+ * Bukti TLS = transport KLIEN yang nyata, bukan `pg_stat_ssl` (di balik proxy Neon, sisi server melihat hop internal
+ * non-TLS). Fail-closed: socket wajib terenkripsi, sertifikat terverifikasi CA, hostname cocok target, TLS ≥ 1.2.
+ * Mengembalikan versi protokol. Ekspor untuk uji unit.
+ */
+export function assertClientTls(stream: unknown, host: string): string {
+  const s = (stream ?? null) as TransportLike | null;
+  if (!s || s.encrypted !== true || typeof s.getProtocol !== "function" || typeof s.getPeerCertificate !== "function") return fail("koneksi tidak terenkripsi TLS.");
+  if (s.authorized !== true || s.authorizationError) return fail("sertifikat server tidak terverifikasi.");
+  const proto = s.getProtocol() ?? "";
+  if (!TLS_VERSIONS.has(proto)) return fail("versi TLS di bawah 1.2 atau tidak dikenal.");
+  const cert = s.getPeerCertificate() as Partial<PeerCertificate> | null;
+  if (!cert || !cert.subject) return fail("sertifikat server tidak tersedia.");
+  if (checkServerIdentity(host, cert as PeerCertificate) !== undefined) return fail("nama host sertifikat tidak cocok dengan target.");
+  return proto;
+}
+
+/** Socket transport node-postgres (`Client.connection.stream`, tidak dideklarasikan di @types/pg). */
+function clientStream(c: Client): unknown {
+  return (c as unknown as { connection?: { stream?: unknown } }).connection?.stream;
+}
+
+/**
+ * URL khusus `prisma migrate deploy` (engine Rust). Engine Prisma TIDAK memverifikasi sertifikat untuk
+ * `sslmode=require` kecuali `sslaccept=strict` (terbukti di staging: hostname tak cocok tetap diterima). URL disusun
+ * ulang dari target yang sudah divalidasi; parameter lain dibuang. Ekspor untuk uji unit.
+ */
+export function prismaMigrationUrl(t: Pick<CloudTarget, "host" | "port" | "database" | "role" | "password">): string {
+  const u = new URL(`postgresql://${t.host}:${t.port}/`);
+  u.username = encodeURIComponent(t.role);
+  u.password = encodeURIComponent(t.password);
+  u.pathname = `/${encodeURIComponent(t.database)}`;
+  u.search = "sslmode=require&sslaccept=strict";
+  return u.toString();
+}
+
+/** Koneksi terverifikasi (TLS transport klien + identitas + versi). Ekspor untuk uji regresi. */
+export async function connect(t: CloudTarget, readOnly: boolean): Promise<Client> {
+  const c = new Client({ host: t.host, port: t.port, database: t.database, user: t.role, password: t.password, ssl: cloudTlsOptions(t.host), application_name: "absen-cloud-db" });
   await c.connect();
-  if (readOnly) await c.query("SET default_transaction_read_only = on");
-  const r = (await c.query(`select current_database() as db, current_user as role, (select ssl from pg_stat_ssl where pid = pg_backend_pid()) as ssl, current_setting('server_version_num')::int as ver`)).rows[0] as { db: string; role: string; ssl: boolean; ver: number };
-  if (r.db !== t.database || r.role !== t.role) {
-    await c.end();
-    fail("identitas koneksi nyata tidak cocok dengan target.");
+  try {
+    assertClientTls(clientStream(c), t.host);
+    if (readOnly) await c.query("SET default_transaction_read_only = on");
+    const r = (await c.query(`select current_database() as db, current_user as role, current_setting('server_version_num')::int as ver`)).rows[0] as { db: string; role: string; ver: number };
+    if (r.db !== t.database || r.role !== t.role) fail("identitas koneksi nyata tidak cocok dengan target.");
+    if (r.ver < 180000) fail("server PostgreSQL harus versi 18 atau lebih baru (baseline lokal 18.7).");
+    return c;
+  } catch (e) {
+    await c.end().catch(() => undefined);
+    throw e;
   }
-  if (r.ssl !== true) {
-    await c.end();
-    fail("koneksi tidak terenkripsi TLS.");
-  }
-  if (r.ver < 180000) {
-    await c.end();
-    fail("server PostgreSQL harus versi 18 atau lebih baru (baseline lokal 18.7).");
-  }
-  return c;
 }
 
 function migrationDirs(): string[] {
@@ -125,7 +178,8 @@ async function main(argv: readonly string[]): Promise<void> {
     try {
       const applied = await appliedMigrations(c);
       const pending = migrationDirs().filter((m) => !applied.includes(m));
-      console.warn(`Identitas & TLS terverifikasi. Migrasi: ${applied.length} diterapkan, ${pending.length} tertunda.`);
+      const proto = assertClientTls(clientStream(c), t.host);
+      console.warn(`Identitas & TLS klien terverifikasi (${proto}, sertifikat & hostname valid). Migrasi: ${applied.length} diterapkan, ${pending.length} tertunda.`);
     } finally {
       await c.end();
     }
@@ -141,7 +195,7 @@ async function main(argv: readonly string[]): Promise<void> {
     if (!pending.length) return void console.warn("Tidak ada migrasi tertunda — tidak ada perubahan.");
     if (applied.length > 0 && !argValue(argv, "backup")) fail("DB sudah memiliki migrasi: --backup=<berkas dump terverifikasi> wajib sebelum perubahan versi (DEC-225).");
     const cli = path.join(ROOT, "node_modules", "prisma", "build", "index.js");
-    const env = { PATH: process.env.PATH ?? "", SystemRoot: process.env.SystemRoot ?? "", DATABASE_URL: t.url, CHECKPOINT_DISABLE: "1", PRISMA_HIDE_UPDATE_MESSAGE: "1" };
+    const env = { PATH: process.env.PATH ?? "", SystemRoot: process.env.SystemRoot ?? "", DATABASE_URL: prismaMigrationUrl(t), CHECKPOINT_DISABLE: "1", PRISMA_HIDE_UPDATE_MESSAGE: "1" };
     execFileSync(process.execPath, [cli, "migrate", "deploy", "--config", path.join(ROOT, "prisma.config.ts")], { env: env as unknown as NodeJS.ProcessEnv, stdio: "inherit", shell: false });
     const c2 = await connect(t, true);
     const after = await appliedMigrations(c2);
