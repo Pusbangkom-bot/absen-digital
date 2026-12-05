@@ -1,0 +1,16 @@
+# Absen Digital — konfigurasi build Netlify (staging cloud, M9.3).
+# Rahasia & variabel runtime fungsi (DATABASE_URL, APP_BASE_URL, ABSEN_DEPLOY_TARGET, PDF_ENGINE, ABSEN_CLIENT_IP_HEADER, …)
+# diatur di UI/CLI Netlify — variabel di berkas ini TIDAK tersedia untuk fungsi saat runtime dan tidak boleh memuat rahasia.
+# Versi Node mengikuti .nvmrc. Next.js dijalankan lewat adapter resmi Netlify (OpenNext) yang terdeteksi otomatis.
+
+[build]
+  command = "npx prisma generate && npm run build"
+  publish = ".next"
+  # Hanya konteks produksi situs ini yang dibangun. Deploy preview & branch deploy (termasuk PR dari fork) DIBATALKAN
+  # sehingga tidak ada build yang menerima variabel lingkungan staging. Kode keluar 0 = batalkan build.
+  ignore = "node -e \"process.exit(process.env.CONTEXT === 'production' ? 1 : 0)\""
+
+[build.environment]
+  # Batas unggah Excel klien = batas server pada target cloud (4.400.000 byte; payload fungsi ±4,5 MB). DEC-M92-11.
+  NEXT_PUBLIC_ABSEN_UPLOAD_MAX_BYTES = "4400000"
+  NEXT_TELEMETRY_DISABLED = "1"

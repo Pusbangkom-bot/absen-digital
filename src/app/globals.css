@@ -1,0 +1,330 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark mode berbasis kelas (.dark pada <html>), docs/03 §9. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Executive Futuristic — Premium Cyberpunk Glassmorphism (DEC-087, M1.1).
+ * Token semantik — sumber: assets/design/semantic-tokens.json
+ * (diverifikasi oleh tests/unit/design-tokens.test.ts, termasuk kontras pada permukaan kaca).
+ * Light = "Premium Frosted Glass"; Dark = "Midnight Executive Cyberpunk".
+ * Palet ini TIDAK berlaku untuk PDF resmi (hitam-putih, Arial).
+ */
+:root {
+  color-scheme: light;
+  --background: #f4f6f9;
+  --background-deep: #e8edf4;
+  --surface: #ffffff;
+  --surface-muted: #eef2f6;
+  --text-primary: #101d30;
+  --text-secondary: #475569;
+  --border: #dce3ec;
+  --border-input: #74849a;
+  --accent: #c5a66d;
+  --accent-text: #80632f;
+  --accent-soft: #f6f0e4;
+  --accent-soft-text: #6e5424;
+  --primary: #101d30;
+  --primary-text: #ffffff;
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --focus: #101d30;
+  --focus-glow: rgb(16 29 48 / 0.12);
+  --disabled-bg: #eef2f6;
+  --disabled-text: #64748b;
+
+  /* Kaca (frosted) */
+  --glass-bg: rgb(255 255 255 / 0.7);
+  --glass-bg-strong: rgb(255 255 255 / 0.86);
+  --glass-border: rgb(16 29 48 / 0.09);
+  --glass-highlight: rgb(255 255 255 / 0.95);
+  --glass-shadow: 0 1px 1px rgb(16 29 48 / 0.04), 0 18px 40px -24px rgb(16 29 48 / 0.28);
+  --glass-blur: 16px;
+
+  /* Latar & aksen futuristik */
+  --mesh-gold: rgb(197 166 109 / 0.2);
+  --mesh-navy: rgb(16 29 48 / 0.08);
+  --mesh-soft: rgb(226 197 140 / 0.16);
+  --grid-line: rgb(16 29 48 / 0.055);
+  --hairline-gold: rgb(197 166 109 / 0.55);
+  --glow-gold: rgb(197 166 109 / 0.28);
+
+  /* Floating Sidebar — navy kaca di kedua mode */
+  --sidebar-bg: #101d30;
+  --sidebar-glass: rgb(16 29 48 / 0.93);
+  --sidebar-raised: #1c2d46;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-text: #e2e8f0;
+  --sidebar-text-muted: #a8b6ca;
+  --sidebar-section: #8c9bb0;
+  --sidebar-active: #e2c58c;
+  --sidebar-active-bar: #c5a66d;
+  --sidebar-active-bg: rgb(197 166 109 / 0.13);
+  --sidebar-focus: #c5a66d;
+
+  --shadow-float: 0 1px 2px rgb(16 29 48 / 0.08), 0 24px 48px -20px rgb(16 29 48 / 0.45);
+  --shadow-card: var(--glass-shadow);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0b1220;
+  --background-deep: #080f1c;
+  --surface: #172335;
+  --surface-muted: #1c2a40;
+  --text-primary: #e2e8f0;
+  --text-secondary: #a8b6ca;
+  --border: #35445a;
+  --border-input: #6b7c94;
+  --accent: #c5a66d;
+  --accent-text: #e2c58c;
+  --accent-soft: #2a2a22;
+  --accent-soft-text: #e7dcc4;
+  --primary: #c5a66d;
+  --primary-text: #101d30;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --danger-soft: #2a1a22;
+  --focus: #c5a66d;
+  --focus-glow: rgb(197 166 109 / 0.22);
+  --disabled-bg: #1c2a40;
+  --disabled-text: #8c9bb0;
+
+  --glass-bg: rgb(23 35 53 / 0.62);
+  --glass-bg-strong: rgb(21 32 49 / 0.9);
+  --glass-border: rgb(226 232 240 / 0.08);
+  --glass-highlight: rgb(226 197 140 / 0.1);
+  --glass-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 24px 48px -24px rgb(0 0 0 / 0.7);
+
+  --mesh-gold: rgb(197 166 109 / 0.11);
+  --mesh-navy: rgb(28 45 70 / 0.6);
+  --mesh-soft: rgb(59 84 125 / 0.2);
+  --grid-line: rgb(197 166 109 / 0.045);
+  --hairline-gold: rgb(197 166 109 / 0.5);
+  --glow-gold: rgb(197 166 109 / 0.32);
+
+  --sidebar-bg: #101a2b;
+  --sidebar-glass: rgb(16 27 45 / 0.78);
+  --sidebar-raised: #1c2d46;
+  --sidebar-border: rgb(226 232 240 / 0.08);
+
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.35), 0 24px 56px -20px rgb(0 0 0 / 0.75);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-fg: var(--text-primary);
+  --color-fg-muted: var(--text-secondary);
+  --color-line: var(--border);
+  --color-line-input: var(--border-input);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-fg: var(--accent-soft-text);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-text);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-focus: var(--focus);
+  --color-disabled: var(--disabled-bg);
+  --color-disabled-fg: var(--disabled-text);
+  --color-glass-line: var(--glass-border);
+
+  --color-sidebar: var(--sidebar-bg);
+  --color-sidebar-raised: var(--sidebar-raised);
+  --color-sidebar-line: var(--sidebar-border);
+  --color-sidebar-fg: var(--sidebar-text);
+  --color-sidebar-muted: var(--sidebar-text-muted);
+  --color-sidebar-section: var(--sidebar-section);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-bar: var(--sidebar-active-bar);
+  --color-sidebar-focus: var(--sidebar-focus);
+
+  --radius-sm: 8px;
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-panel: 20px;
+  --radius-sidebar: 18px;
+
+  --shadow-float: var(--shadow-float);
+  --shadow-card: var(--shadow-card);
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.3, 0, 0, 1);
+}
+
+@layer base {
+  html {
+    font-size: 14px; /* tokens.json basePx */
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Warna dasar = ujung gradien latar (background-deep) agar area di luar lapisan latar tetap menyatu. */
+  body {
+    background-color: var(--background-deep);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* Fokus jelas & konsisten (docs/03 §2.3). */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ───────── Permukaan kaca ───────── */
+@utility glass {
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+}
+
+@utility glass-strong {
+  background-color: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-float);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+
+/* Sidebar navy kaca; garis emas tipis di tepi atas. */
+@utility glass-sidebar {
+  background-color: var(--sidebar-glass);
+  border: 1px solid var(--sidebar-border);
+  box-shadow: inset 0 1px 0 rgb(226 197 140 / 0.12), var(--shadow-float);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+}
+
+/* Top bar: kaca tipis menyatu dengan latar. */
+@utility glass-bar {
+  /* M8 Final Recovery: opak penuh — konten yang digulir tidak tampak menumpuk di balik header global. */
+  background-color: var(--background);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* Pola grid digital halus, memudar ke arah tertentu (mask). */
+@utility grid-pattern {
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 36px 36px;
+  background-position: -1px -1px;
+}
+
+/* Garis rambut emas (aksen). */
+@utility hairline-gold {
+  background-image: linear-gradient(90deg, transparent, var(--hairline-gold), transparent);
+}
+
+/* Fallback: tanpa dukungan backdrop-filter atau pengguna meminta transparansi dikurangi → permukaan solid. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass,
+  .glass-strong {
+    background-color: var(--surface);
+  }
+  .glass-sidebar {
+    background-color: var(--sidebar-bg);
+  }
+  .glass-bar {
+    background-color: var(--background);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-strong {
+    background-color: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .glass-sidebar {
+    background-color: var(--sidebar-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .glass-bar {
+    background-color: var(--background);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* ───────── Latar aplikasi (statis, tanpa animasi) ───────── */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(56rem 36rem at 105% -8%, var(--mesh-gold), transparent 62%),
+    radial-gradient(48rem 34rem at -12% 108%, var(--mesh-navy), transparent 60%),
+    radial-gradient(36rem 28rem at 55% 120%, var(--mesh-soft), transparent 65%),
+    linear-gradient(180deg, var(--background) 0%, var(--background-deep) 100%);
+}
+.app-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 70% 60% at 100% 0%, #000 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 100% 0%, #000 0%, transparent 72%);
+}
+
+/* Transisi tema singkat, hanya ketika pengguna mengganti tema (kelas sementara). */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition:
+    background-color 220ms var(--ease-standard),
+    border-color 220ms var(--ease-standard),
+    color 220ms var(--ease-standard),
+    fill 220ms var(--ease-standard),
+    box-shadow 220ms var(--ease-standard) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transition,
+  html.theme-transition * {
+    transition: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* M8 Final Recovery: header global + pita tab lengket — fokus keyboard & anchor di konten utama tidak tertutup.
+   Memakai scroll-margin pada target (bukan scroll-padding global pada <html>, yang mengubah titik awal fokus
+   berurutan setelah navigasi klien dan menggeser tautan "Lewati ke konten utama"). */
+main :where(a, button, input, select, textarea, summary, [tabindex], [id]) {
+  scroll-margin-top: 8.5rem;
+}

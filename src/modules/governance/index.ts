@@ -1,0 +1,3 @@
+/** API publik modul governance (M7): retensi JRA (kesiapan) & Riwayat Aktivitas. */
+export { retentionOverview, saveRetentionPolicy, holdStatus, setHold, AUTO_DESTRUCTION_ENABLED, type RetentionOverview, type RetentionPolicyView, type RetentionInput, type HoldView, type Disposition, type Verification } from "./application/retention-service";
+export { activityLog, previewActivityLogCleanup, cleanupActivityLog, isProtectedAction, PROTECTED_ACTIONS, CLEANUP_MAX_SELECTED, ACTIVITY_LOG_PAGE_SIZE, type ActivityLogFilter, type CleanupTarget, type CleanupPreview, type CleanupResult, type CleanupScope, type ActivityLogQuery, type ActivityLogResult, type ActivityLogRow, type LogGroup, type LogOutcome } from "./application/activity-log-service";

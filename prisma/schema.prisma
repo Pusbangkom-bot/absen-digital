@@ -1,0 +1,1050 @@
+// Absen Digital — skema M1 (fondasi). Lihat docs/06_DATABASE_DESIGN.md.
+// Partial index, CHECK, dan trigger append-only ditulis sebagai SQL manual di migrasi.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Tepat satu baris aktif (partial unique index `admin_account_single_active`).
+model AdminAccount {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  /// Disimpan ter-normalisasi (trim + huruf kecil).
+  username          String         @unique
+  /// PHC string Argon2id. Password mentah tidak pernah disimpan.
+  passwordHash      String         @map("password_hash")
+  passwordChangedAt DateTime       @map("password_changed_at") @db.Timestamptz(6)
+  isActive          Boolean        @default(true) @map("is_active")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sessions          AdminSession[]
+
+  @@map("admin_account")
+}
+
+model AdminSession {
+  /// Juga dipakai sebagai referensi non-rahasia di audit log.
+  id                String       @id @default(uuid(7)) @db.Uuid
+  accountId         String       @map("account_id") @db.Uuid
+  /// SHA-256 dari token cookie; token mentah tidak disimpan.
+  tokenHash         Bytes        @unique @map("token_hash")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt        DateTime     @map("last_seen_at") @db.Timestamptz(6)
+  idleExpiresAt     DateTime     @map("idle_expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime     @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime?    @map("revoked_at") @db.Timestamptz(6)
+  revokeReason      String?      @map("revoke_reason")
+  userAgentSummary  String?      @map("user_agent_summary")
+  ipPrefix          String?      @map("ip_prefix")
+  account           AdminAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, revokedAt])
+  @@map("admin_session")
+}
+
+model RateLimitBucket {
+  /// Kunci ter-hash (tanpa PII mentah), mis. sha256("login:" + ip + username).
+  key          String    @id
+  windowStart  DateTime  @map("window_start") @db.Timestamptz(6)
+  count        Int
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(6)
+
+  @@map("rate_limit_bucket")
+}
+
+enum AuditActorKind {
+  ADMIN
+  PUBLIC
+  SYSTEM
+
+  @@map("audit_actor_kind")
+}
+
+/// Append-only (trigger `audit_log_append_only`).
+model AuditLog {
+  id             BigInt         @id @default(autoincrement())
+  occurredAt     DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorSessionId String?        @map("actor_session_id") @db.Uuid
+  actorKind      AuditActorKind @map("actor_kind")
+  action         String
+  entityType     String?        @map("entity_type")
+  entityId       String?        @map("entity_id")
+  activityId     String?        @map("activity_id") @db.Uuid
+  reason         String?
+  changes        Json?
+  requestId      String?        @map("request_id")
+  /// M8 Closeout: penanda disembunyikan dari daftar Riwayat Aktivitas (append-only; audit_log tidak diubah).
+  hidden         ActivityLogHidden?
+
+  @@index([occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_log")
+}
+
+/// M8 Closeout — jurnal tindakan pembersihan tampilan Riwayat Aktivitas (append-only, trigger).
+/// Cakupan SELECTED (ID terpilih) | FILTER (hasil filter s.d. cutoff) | ALL (seluruh daftar s.d. cutoff).
+model ActivityLogCleanup {
+  id             String              @id @db.Uuid
+  requestKey     String              @unique @map("request_key") @db.Uuid
+  createdAt      DateTime            @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  actorSessionId String?             @map("actor_session_id") @db.Uuid
+  scope          String
+  reason         String
+  cutoffAuditId  BigInt?             @map("cutoff_audit_id")
+  filter         Json?
+  hiddenCount    Int                 @map("hidden_count")
+  hidden         ActivityLogHidden[]
+
+  @@index([createdAt])
+  @@map("activity_log_cleanup")
+}
+
+/// M8 Closeout — satu baris audit yang disembunyikan dari daftar operasional (append-only; peristiwa terlindungi ditolak trigger).
+model ActivityLogHidden {
+  auditLogId BigInt             @id @map("audit_log_id")
+  cleanupId  String             @map("cleanup_id") @db.Uuid
+  auditLog   AuditLog           @relation(fields: [auditLogId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cleanup    ActivityLogCleanup @relation(fields: [cleanupId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([cleanupId])
+  @@map("activity_log_hidden")
+}
+
+/// Master unit penyelenggara (DEC-060, DEC-097). Dikelola di Pengaturan; tanpa daftar hardcode.
+/// Nama unik tanpa membedakan kapitalisasi & spasi berlebih (`name_key`).
+model OrganizerUnit {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  name       String
+  /// lower(trim(collapse_spaces(name))) — dihitung di domain (unitNameKey).
+  nameKey    String     @unique @map("name_key")
+  shortName  String?    @map("short_name")
+  sortOrder  Int        @default(0) @map("sort_order")
+  isActive   Boolean    @default(true) @map("is_active")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  version    Int        @default(1)
+  activities Activity[]
+
+  @@index([isActive, sortOrder])
+  @@map("organizer_unit")
+}
+
+// ── M2: Master Database (docs/06 §3.6, docs/milestones/M2/03) ──────────────
+
+enum PersonKind {
+  INTERNAL
+  EXTERNAL
+
+  @@map("person_kind")
+}
+
+enum PositionLevel {
+  ESELON_I
+  ESELON_II
+  ESELON_III
+  ESELON_IV
+  NON_ESELON
+
+  @@map("position_level")
+}
+
+enum LevelSource {
+  AUTO
+  MANUAL
+
+  @@map("level_source")
+}
+
+/// DEC-092: PNS dan PPPK skema terpisah, tanpa penyetaraan otomatis.
+enum RankScheme {
+  PNS
+  PPPK
+
+  @@map("rank_scheme")
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("record_status")
+}
+
+enum DataSource {
+  IMPORT
+  MANUAL
+
+  @@map("data_source")
+}
+
+/// Referensi Unit Kerja internal Setjen DPR RI (DEC-099). Berbeda dari unit penyelenggara.
+model WorkUnit {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  name          String
+  nameKey       String        @unique @map("name_key")
+  nameSearch    String        @map("name_search")
+  isActive      Boolean       @default(true) @map("is_active")
+  source        DataSource
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  version       Int           @default(1)
+  persons       Person[]
+  rosterEntries RosterEntry[]
+
+  @@map("work_unit")
+}
+
+/// Unified Person Database: internal & eksternal dalam satu tabel (discriminator `kind`).
+/// NIP bukan PK; unik lintas jenis bila tidak null (partial unique index, SQL manual).
+model Person {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  kind                PersonKind
+  fullName            String        @map("full_name")
+  /// String angka 6–32 digit atau NULL (DEC-106; tidak harus 18). Tidak pernah angka/numerik.
+  nip                 String?       @db.VarChar(32)
+  positionTitle       String        @map("position_title")
+  workUnitId          String?       @map("work_unit_id") @db.Uuid
+  workUnit            WorkUnit?     @relation(fields: [workUnitId], references: [id], onDelete: Restrict)
+  institution         String?
+  rankScheme          RankScheme?   @map("rank_scheme")
+  rankGrade           String?       @map("rank_grade") @db.VarChar(5)
+  positionLevel       PositionLevel @map("position_level")
+  positionLevelSource LevelSource   @default(AUTO) @map("position_level_source")
+  /// Hanya dari NIP berstruktur 18 digit dengan tanggal kalender sah. Tidak pernah dikarang.
+  birthDate           DateTime?     @map("birth_date") @db.Date
+  status              RecordStatus  @default(ACTIVE)
+  source              DataSource
+  /// Kunci pencarian (nama, NIP, jabatan, instansi) — huruf kecil tanpa diakritik.
+  searchText          String        @map("search_text")
+  /// Kunci urut administratif (shared/domain/administrative-sort). Diurutkan COLLATE "C".
+  sortKey             String        @map("sort_key")
+  /// Kunci urut nama A–Z.
+  nameSortKey         String        @map("name_sort_key")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  version             Int           @default(1)
+  rosterEntries       RosterEntry[]
+
+  @@index([workUnitId])
+  @@map("person")
+}
+
+enum ImportKind {
+  MASTER_INTERNAL
+  MASTER_EXTERNAL
+  /// M3: impor jadwal mata pelatihan (staging privat, pola M2).
+  SCHEDULE
+
+  @@map("import_kind")
+}
+
+enum ImportStatus {
+  PREVIEW
+  COMMITTED
+  ABANDONED
+  EXPIRED
+
+  @@map("import_status")
+}
+
+enum ImportOutcome {
+  NEW
+  CHANGED
+  SAME
+  DUPLICATE_IN_FILE
+  CONFLICT
+  POSSIBLE_DUPLICATE
+  ERROR
+
+  @@map("import_outcome")
+}
+
+enum ImportResolution {
+  MATCH_EXISTING
+  CREATE_NEW
+
+  @@map("import_resolution")
+}
+
+/// Staging pratinjau impor (privat, kedaluwarsa). Baris berisi data pribadi dihapus saat
+/// commit/batal/kedaluwarsa; batch hanya menyimpan ringkasan (tanpa isi baris).
+model ImportBatch {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  kind              ImportKind
+  status            ImportStatus @default(PREVIEW)
+  fileName          String       @map("file_name")
+  fileSha256        String       @map("file_sha256") @db.Char(64)
+  sheetName         String       @map("sheet_name")
+  totalRows         Int          @map("total_rows")
+  counts            Json
+  /// Pemetaan kolom terpilih {field: header}.
+  columnMapping     Json         @map("column_mapping")
+  /// Unit kerja baru yang perlu konfirmasi admin (internal).
+  newUnits          Json         @default("[]") @map("new_units")
+  newUnitsConfirmed Boolean      @default(false) @map("new_units_confirmed")
+  createdBySession  String?      @map("created_by_session") @db.Uuid
+  /// Kegiatan tujuan (impor jadwal M3); null untuk impor master.
+  activityId        String?      @map("activity_id") @db.Uuid
+  activity          Activity?    @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt         DateTime     @map("expires_at") @db.Timestamptz(6)
+  decidedAt         DateTime?    @map("decided_at") @db.Timestamptz(6)
+  rows              ImportRow[]
+
+  @@index([status, expiresAt])
+  @@map("import_batch")
+}
+
+model ImportRow {
+  id                 BigInt            @id @default(autoincrement())
+  batchId            String            @map("batch_id") @db.Uuid
+  batch              ImportBatch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowNumber          Int               @map("row_number")
+  outcome            ImportOutcome
+  data               Json
+  messages           Json
+  /// Orang di master yang dicocokkan saat pratinjau (+ versi untuk validasi ulang saat commit).
+  targetPersonId     String?           @map("target_person_id") @db.Uuid
+  targetVersion      Int?              @map("target_version")
+  candidates         Json?
+  resolution         ImportResolution?
+  resolutionPersonId String?           @map("resolution_person_id") @db.Uuid
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, outcome])
+  @@map("import_row")
+}
+
+enum ActivityKind {
+  PELATIHAN
+  NONPELATIHAN
+
+  @@map("activity_kind")
+}
+
+/// Kategori kegiatan (DEC-004). Belum di-seed: daftar resmi menunggu OD-01; kategori kustom ditahan (DEC-021).
+model ActivityCategory {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  code             String       @unique
+  name             String
+  kind             ActivityKind
+  isSystem         Boolean      @default(true) @map("is_system")
+  isActive         Boolean      @default(true) @map("is_active")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sortOrder        Int          @default(0) @map("sort_order")
+  /// M8: kategori lama (nonaktif) → kode kategori baku yang dipakai untuk tampilan & filter.
+  legacyTargetCode String?      @map("legacy_target_code")
+  activities       Activity[]
+
+  @@map("activity_category")
+}
+
+// ── M3: Kegiatan, daftar hadir, sesi, roster (docs/06 §3.7–3.12, docs/milestones/M3/02) ──
+
+enum ActivityStatus {
+  DRAF
+  DIPUBLIKASIKAN
+  /// Kontrak skema saja pada M3 (finalisasi operasional M7).
+  FINAL
+
+  @@map("activity_status")
+}
+
+enum AttendanceMode {
+  SEKALI
+  HARIAN
+
+  @@map("attendance_mode")
+}
+
+enum FormType {
+  PESERTA
+  PENGAJAR
+  UMUM
+  /// M6.1 (DEC-153): Penerimaan Seminar Kit — hanya pelatihan, opsional.
+  SEMINAR_KIT
+  /// M6.1 (DEC-153): Check-in Bungalow/Wisma — hanya pelatihan, opsional.
+  CHECKIN
+
+  @@map("form_type")
+}
+
+enum SessionStatus {
+  ACTIVE
+  CANCELLED
+
+  @@map("session_status")
+}
+
+enum GateMode {
+  IKUTI_JADWAL
+  PAKSA_BUKA
+  PAKSA_TUTUP
+
+  @@map("gate_mode")
+}
+
+enum RosterOrigin {
+  MASTER
+  MANUAL
+  /// M4: identitas yang diisi sendiri melalui opsi Lainnya (nonpelatihan, form UMUM).
+  LAINNYA
+
+  @@map("roster_origin")
+}
+
+enum EntryStatus {
+  ACTIVE
+  REMOVED
+
+  @@map("entry_status")
+}
+
+model Activity {
+  id                        String             @id @default(uuid(7)) @db.Uuid
+  /// Kunci idempoten pembuatan draf dari klien (klik ganda tidak menggandakan).
+  createKey                 String?            @unique @map("create_key") @db.Uuid
+  categoryId                String             @map("category_id") @db.Uuid
+  category                  ActivityCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  kind                      ActivityKind
+  name                      String             @default("")
+  organizerId               String?            @map("organizer_id") @db.Uuid
+  organizer                 OrganizerUnit?     @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  /// Snapshot nama penyelenggara (stabil walau master diganti nama).
+  organizerName             String?            @map("organizer_name")
+  startDate                 DateTime?          @map("start_date") @db.Date
+  endDate                   DateTime?          @map("end_date") @db.Date
+  location                  String?
+  /// M8: Bentuk Kegiatan manual (khusus Kegiatan Lainnya), maks. 100 karakter.
+  activityForm              String?            @map("activity_form") @db.VarChar(100)
+  status                    ActivityStatus     @default(DRAF)
+  attendanceMode            AttendanceMode?    @map("attendance_mode")
+  allowOther                Boolean            @default(false) @map("allow_other")
+  datesReviewed             Boolean            @default(true) @map("dates_reviewed")
+  duplicatedFromId          String?            @map("duplicated_from_id") @db.Uuid
+  duplicatedFrom            Activity?          @relation("ActivityDuplicate", fields: [duplicatedFromId], references: [id], onDelete: SetNull)
+  duplicates                Activity[]         @relation("ActivityDuplicate")
+  wizardStep                Int                @default(1) @map("wizard_step")
+  createdAt                 DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  publishedAt               DateTime?          @map("published_at") @db.Timestamptz(6)
+  version                   Int                @default(1)
+  /// M5: penghapusan LOGIS kegiatan terpublikasi tanpa catatan (tombstone). Baris & anak tetap tersimpan.
+  deletedAt                 DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  deletedReason             String?            @map("deleted_reason")
+  deletedBySession          String?            @map("deleted_by_session") @db.Uuid
+  /// M6.1 Final Recovery: penanda kegiatan UJI COBA (ADMIN_NO_RECORDS | PO_AUTHORIZATION). Trigger `activity_trial_guard`.
+  trialMarkedAt             DateTime?          @map("trial_marked_at") @db.Timestamptz(6)
+  trialSource               String?            @map("trial_source")
+  trialReason               String?            @map("trial_reason")
+  trialMarkedBySession      String?            @map("trial_marked_by_session") @db.Uuid
+  /// Pembersihan dokumen kegiatan uji coba (permanen; catatan/TTD/void tetap tersimpan).
+  documentsClearedAt        DateTime?          @map("documents_cleared_at") @db.Timestamptz(6)
+  documentsClearedReason    String?            @map("documents_cleared_reason")
+  documentsClearedBySession String?            @map("documents_cleared_by_session") @db.Uuid
+  /// M7: nomor versi arsip final terakhir (diisi hanya saat finalisasi; trigger `activity_m7_guard`).
+  finalVersionNo            Int?               @map("final_version_no")
+  forms                     AttendanceForm[]
+  sessions                  Session[]
+  roster                    RosterEntry[]
+  importBatches             ImportBatch[]
+  attendance                AttendanceRecord[]
+
+  @@index([status, startDate])
+  @@index([organizerId])
+  @@map("activity")
+}
+
+model AttendanceForm {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  activityId    String              @map("activity_id") @db.Uuid
+  activity      Activity            @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  formType      FormType            @map("form_type")
+  /// Token acak 256 bit (base64url), unik, stabil sepanjang lifecycle. Tidak pernah dicatat utuh di log.
+  token         String              @unique
+  openBeforeMin Int                 @default(0) @map("open_before_min")
+  closeAfterMin Int                 @default(0) @map("close_after_min")
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  version       Int                 @default(1)
+  roster        RosterEntry[]
+  policies      SessionFormPolicy[]
+  attendance    AttendanceRecord[]
+  gateEvents    SessionGateEvent[]
+  /// M6.1: form administrasi pendukung dapat dinonaktifkan (token tetap, tidak didaur ulang). Form utama selalu true.
+  enabled       Boolean             @default(true)
+  /// M6.1: lokasi Check-in Bungalow/Wisma (dikunci setelah ada catatan).
+  location      String?
+  auxWindows    Session[]           @relation("AuxWindow")
+  kitItems      KitItem[]
+  kitVersions   KitVersion[]
+
+  @@unique([activityId, formType])
+  @@unique([id, activityId, formType])
+  @@unique([id, activityId])
+  @@map("attendance_form")
+}
+
+model Session {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  activityId       String              @map("activity_id") @db.Uuid
+  activity         Activity            @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  localDate        DateTime            @map("local_date") @db.Date
+  /// Tanggal selesai lokal (≠ localDate hanya untuk nonpelatihan SEKALI multi-hari).
+  endLocalDate     DateTime            @map("end_local_date") @db.Date
+  startTime        String              @map("start_time") @db.VarChar(5)
+  endTime          String              @map("end_time") @db.VarChar(5)
+  startsAt         DateTime            @map("starts_at") @db.Timestamptz(6)
+  endsAt           DateTime            @map("ends_at") @db.Timestamptz(6)
+  /// Mata pelatihan (pelatihan); null untuk nonpelatihan.
+  title            String?
+  titleKey         String?             @map("title_key")
+  status           SessionStatus       @default(ACTIVE)
+  cancelReason     String?             @map("cancel_reason")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  version          Int                 @default(1)
+  policies         SessionFormPolicy[]
+  teachers         SessionTeacher[]
+  attendance       AttendanceRecord[]
+  gateEvents       SessionGateEvent[]
+  /// M6: awal pencatatan riwayat buka/tutup untuk sesi ini (sesi pra-M6 = waktu migrasi; sebelum itu "belum tersedia").
+  gateHistorySince DateTime            @default(now()) @map("gate_history_since") @db.Timestamptz(6)
+  /// M6.1: null = sesi mata pelatihan/absensi utama; terisi = SATU jendela logis form administrasi pendukung.
+  auxFormId        String?             @map("aux_form_id") @db.Uuid
+  auxForm          AttendanceForm?     @relation("AuxWindow", fields: [auxFormId, activityId], references: [id, activityId], onDelete: Restrict)
+
+  @@unique([id, activityId])
+  @@index([activityId, startsAt])
+  @@map("session")
+}
+
+/// Kebijakan buka/tutup per pasangan sesi × daftar hadir (tidak ada baris = Ikuti Jadwal + toleransi form).
+model SessionFormPolicy {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  activityId       String         @map("activity_id") @db.Uuid
+  sessionId        String         @map("session_id") @db.Uuid
+  session          Session        @relation(fields: [sessionId, activityId], references: [id, activityId], onDelete: Restrict)
+  formId           String         @map("form_id") @db.Uuid
+  formType         FormType       @map("form_type")
+  form             AttendanceForm @relation(fields: [formId, activityId, formType], references: [id, activityId, formType], onDelete: Restrict)
+  mode             GateMode       @default(IKUTI_JADWAL)
+  openBeforeMin    Int?           @map("open_before_min")
+  closeAfterMin    Int?           @map("close_after_min")
+  reason           String?
+  changedAt        DateTime       @default(now()) @map("changed_at") @db.Timestamptz(6)
+  changedBySession String?        @map("changed_by_session") @db.Uuid
+  version          Int            @default(1)
+
+  @@unique([sessionId, formId])
+  @@map("session_form_policy")
+}
+
+model RosterEntry {
+  id                String             @id @default(uuid(7)) @db.Uuid
+  activityId        String             @map("activity_id") @db.Uuid
+  activity          Activity           @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  formId            String             @map("form_id") @db.Uuid
+  formType          FormType           @map("form_type")
+  form              AttendanceForm     @relation(fields: [formId, activityId, formType], references: [id, activityId, formType], onDelete: Restrict)
+  origin            RosterOrigin
+  personId          String?            @map("person_id") @db.Uuid
+  person            Person?            @relation(fields: [personId], references: [id], onDelete: Restrict)
+  personKind        PersonKind         @map("person_kind")
+  workUnitId        String?            @map("work_unit_id") @db.Uuid
+  workUnit          WorkUnit?          @relation(fields: [workUnitId], references: [id], onDelete: Restrict)
+  snapName          String             @map("snap_name")
+  snapNip           String?            @map("snap_nip") @db.VarChar(32)
+  snapPositionTitle String             @map("snap_position_title")
+  /// Nama unit kerja (internal) atau instansi (eksternal) saat snapshot.
+  snapUnitName      String             @map("snap_unit_name")
+  snapPositionLevel PositionLevel      @map("snap_position_level")
+  snapLevelSource   LevelSource        @default(AUTO) @map("snap_level_source")
+  snapRankScheme    RankScheme?        @map("snap_rank_scheme")
+  snapRankGrade     String?            @map("snap_rank_grade") @db.VarChar(5)
+  snapBirthDate     DateTime?          @map("snap_birth_date") @db.Date
+  sortKey           String             @map("sort_key")
+  nameSortKey       String             @map("name_sort_key")
+  sortKeyVersion    Int                @map("sort_key_version")
+  addedAt           DateTime           @default(now()) @map("added_at") @db.Timestamptz(6)
+  addedAfterPublish Boolean            @default(false) @map("added_after_publish")
+  status            EntryStatus        @default(ACTIVE)
+  removedAt         DateTime?          @map("removed_at") @db.Timestamptz(6)
+  removedReason     String?            @map("removed_reason")
+  snapshotAt        DateTime           @default(now()) @map("snapshot_at") @db.Timestamptz(6)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  version           Int                @default(1)
+  /// M4 Lainnya: NIP yang diisi cocok dengan data master (flag privat admin; master tidak dibuka ke publik).
+  otherMasterMatch  Boolean            @default(false) @map("other_master_match")
+  /// M4 Lainnya: kemungkinan duplikasi (nama + instansi sama tanpa NIP). Tidak digabung otomatis.
+  otherPossibleDup  Boolean            @default(false) @map("other_possible_duplicate")
+  assignments       SessionTeacher[]
+  attendance        AttendanceRecord[]
+
+  @@unique([id, activityId, formType])
+  @@index([formId, status, sortKey])
+  @@index([personId])
+  @@map("roster_entry")
+}
+
+model SessionTeacher {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  activityId        String      @map("activity_id") @db.Uuid
+  sessionId         String      @map("session_id") @db.Uuid
+  session           Session     @relation(fields: [sessionId, activityId], references: [id, activityId], onDelete: Restrict)
+  rosterEntryId     String      @map("roster_entry_id") @db.Uuid
+  /// Selalu PENGAJAR (CHECK) — FK komposit menjamin penugasan hanya roster pengajar kegiatan yang sama.
+  formType          FormType    @default(PENGAJAR) @map("form_type")
+  rosterEntry       RosterEntry @relation(fields: [rosterEntryId, activityId, formType], references: [id, activityId, formType], onDelete: Restrict)
+  position          Int         @default(1)
+  status            EntryStatus @default(ACTIVE)
+  addedAfterPublish Boolean     @default(false) @map("added_after_publish")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  removedAt         DateTime?   @map("removed_at") @db.Timestamptz(6)
+
+  @@unique([id, sessionId, rosterEntryId])
+  @@index([sessionId, status])
+  @@index([rosterEntryId])
+  @@map("session_teacher")
+}
+
+// ── M6: riwayat buka/tutup sesi (docs/milestones/M6/05) ─────────────────────
+
+/// Sumber peristiwa riwayat. AUTO = perubahan jadwal efektif oleh sistem/perubahan jadwal (bukan observasi jam).
+enum GateEventSource {
+  MANUAL
+  REOPEN
+  RETURN_TO_SCHEDULE
+  AUTO
+
+  @@map("gate_event_source")
+}
+
+enum GateEventState {
+  TIDAK_AKTIF
+  FINAL
+  DIBATALKAN
+  BELUM_DIBUKA
+  TERBUKA
+  DITUTUP
+
+  @@map("gate_event_state")
+}
+
+/// Peristiwa buka/tutup per sesi × daftar hadir. APPEND-ONLY (trigger). Tanpa PII/TTD.
+/// Status efektif tetap dihitung `evaluateGate` (jam DB); tabel ini hanya riwayat.
+model SessionGateEvent {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  activityId     String          @map("activity_id") @db.Uuid
+  sessionId      String          @map("session_id") @db.Uuid
+  session        Session         @relation(fields: [sessionId, activityId], references: [id, activityId], onDelete: Restrict)
+  formId         String          @map("form_id") @db.Uuid
+  formType       FormType        @map("form_type")
+  form           AttendanceForm  @relation(fields: [formId, activityId, formType], references: [id, activityId, formType], onDelete: Restrict)
+  /// now() transaksi DB (jam server).
+  occurredAt     DateTime        @map("occurred_at") @db.Timestamptz(6)
+  source         GateEventSource
+  /// Kode tindakan: open/close/follow_schedule/tolerance/schedule_change/cancel.
+  action         String          @db.VarChar(32)
+  prevMode       GateMode        @map("prev_mode")
+  nextMode       GateMode        @map("next_mode")
+  prevState      GateEventState  @map("prev_state")
+  nextState      GateEventState  @map("next_state")
+  /// Jendela jadwal efektif SETELAH peristiwa (dihitung, bukan observasi).
+  openAt         DateTime        @map("open_at") @db.Timestamptz(6)
+  closeAt        DateTime        @map("close_at") @db.Timestamptz(6)
+  reason         String?
+  actorSessionId String?         @map("actor_session_id") @db.Uuid
+  requestId      String?         @map("request_id")
+
+  @@index([sessionId, formId, occurredAt])
+  @@index([activityId, occurredAt])
+  @@map("session_gate_event")
+}
+
+// ── M4: Attendance engine & tanda tangan (docs/milestones/M4/02) ──────────────
+
+/// VOIDED dicadangkan untuk koreksi M7 (DEC-057); M4 tidak memiliki jalur yang mengubah status.
+enum AttendanceStatus {
+  ACTIVE
+  VOIDED
+
+  @@map("attendance_status")
+}
+
+/// Tabel PRIVAT tanda tangan (PNG tervalidasi & di-encode ulang). Tidak ada endpoint publik; append-only (trigger).
+model AttendanceSignature {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  png       Bytes
+  mime      String            @default("image/png")
+  width     Int
+  height    Int
+  byteSize  Int               @map("byte_size")
+  sha256    String            @db.Char(64)
+  inkPixels Int               @map("ink_pixels")
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  record    AttendanceRecord?
+
+  @@map("attendance_signature")
+}
+
+/// Catatan kehadiran (append-only, trigger). Ganda = (form, sesi, entri roster) AKTIF (partial unique index).
+/// Penugasan pengajar dijamin FK komposit SQL manual (assignment_id, session_id, roster_entry_id).
+model AttendanceRecord {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  activityId        String              @map("activity_id") @db.Uuid
+  activity          Activity            @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  formId            String              @map("form_id") @db.Uuid
+  formType          FormType            @map("form_type")
+  form              AttendanceForm      @relation(fields: [formId, activityId, formType], references: [id, activityId, formType], onDelete: Restrict)
+  sessionId         String              @map("session_id") @db.Uuid
+  session           Session             @relation(fields: [sessionId, activityId], references: [id, activityId], onDelete: Restrict)
+  rosterEntryId     String              @map("roster_entry_id") @db.Uuid
+  /// M6.1: jenis form roster yang dirujuk — kolom GENERATED (form administrasi memakai roster PESERTA bersama).
+  entryFormType     FormType            @default(dbgenerated()) @map("entry_form_type")
+  rosterEntry       RosterEntry         @relation(fields: [rosterEntryId, activityId, entryFormType], references: [id, activityId, formType], onDelete: Restrict, onUpdate: Restrict)
+  assignmentId      String?             @map("assignment_id") @db.Uuid
+  signatureId       String              @unique @map("signature_id") @db.Uuid
+  signature         AttendanceSignature @relation(fields: [signatureId], references: [id], onDelete: Restrict)
+  status            AttendanceStatus    @default(ACTIVE)
+  /// Waktu server (clock_timestamp DB) setelah kunci diperoleh — titik linearisasi.
+  recordedAt        DateTime            @map("recorded_at") @db.Timestamptz(6)
+  idempotencyKey    String              @unique @map("idempotency_key") @db.Uuid
+  payloadSha256     String              @map("payload_sha256") @db.Char(64)
+  viaOther          Boolean             @default(false) @map("via_other")
+  gateManual        Boolean             @default(false) @map("gate_manual")
+  reopenedPast      Boolean             @default(false) @map("reopened_past")
+  snapName          String              @map("snap_name")
+  snapNip           String?             @map("snap_nip") @db.VarChar(32)
+  snapPositionTitle String              @map("snap_position_title")
+  snapUnitName      String              @map("snap_unit_name")
+  sessionDate       DateTime            @map("session_date") @db.Date
+  sessionEndDate    DateTime            @map("session_end_date") @db.Date
+  sessionStart      String              @map("session_start") @db.VarChar(5)
+  sessionEnd        String              @map("session_end") @db.VarChar(5)
+  sessionTitle      String?             @map("session_title")
+  integritySha256   String              @map("integrity_sha256") @db.Char(64)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// M6.1: versi algoritma hash integritas (1 = M4; 2 = + snapshot checklist Seminar Kit).
+  integrityVersion  Int                 @default(1) @map("integrity_version")
+  /// M6.1: versi konfigurasi Seminar Kit yang ditampilkan saat menandatangani.
+  kitVersionId      String?             @map("kit_version_id") @db.Uuid
+  kitVersion        KitVersion?         @relation(fields: [kitVersionId], references: [id], onDelete: Restrict)
+  kitItems          AttendanceKitItem[]
+  voidEvent         AttendanceVoid?
+
+  /// M7: catatan hasil pengisian ulang individual menaut ke grant (bukan menimpa catatan asal).
+  correctionGrantId String? @map("correction_grant_id") @db.Uuid
+
+  @@index([sessionId, formId, status])
+  @@index([rosterEntryId])
+  @@index([activityId, recordedAt])
+  @@map("attendance_record")
+}
+
+// ── M6.1: Seminar Kit berversi, bukti checklist, pembatalan terkontrol (docs/milestones/M6.1/02) ──
+
+/// Identitas barang yang STABIL (tidak diturunkan dari label). Label hidup di versi.
+model KitItem {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  activityId String           @map("activity_id") @db.Uuid
+  formId     String           @map("form_id") @db.Uuid
+  form       AttendanceForm   @relation(fields: [formId, activityId], references: [id, activityId], onDelete: Restrict)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  versions   KitVersionItem[]
+
+  @@unique([id, formId])
+  @@index([formId])
+  @@map("kit_item")
+}
+
+/// Versi konfigurasi (APPEND-ONLY). Versi terbaru = konfigurasi berlaku.
+model KitVersion {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  activityId       String             @map("activity_id") @db.Uuid
+  formId           String             @map("form_id") @db.Uuid
+  form             AttendanceForm     @relation(fields: [formId, activityId], references: [id, activityId], onDelete: Restrict)
+  versionNo        Int                @map("version_no")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBySession String?            @map("created_by_session") @db.Uuid
+  items            KitVersionItem[]
+  records          AttendanceRecord[]
+
+  @@unique([formId, versionNo])
+  @@unique([id, formId])
+  @@map("kit_version")
+}
+
+model KitVersionItem {
+  versionId String     @map("version_id") @db.Uuid
+  formId    String     @map("form_id") @db.Uuid
+  version   KitVersion @relation(fields: [versionId, formId], references: [id, formId], onDelete: Restrict)
+  itemId    String     @map("item_id") @db.Uuid
+  item      KitItem    @relation(fields: [itemId, formId], references: [id, formId], onDelete: Restrict)
+  position  Int
+  label     String
+
+  @@id([versionId, itemId])
+  @@unique([versionId, position])
+  @@map("kit_version_item")
+}
+
+/// Bukti checklist yang ditandatangani (APPEND-ONLY): seluruh barang yang DITAMPILKAN + status centang.
+model AttendanceKitItem {
+  recordId  String           @map("record_id") @db.Uuid
+  record    AttendanceRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  versionId String           @map("version_id") @db.Uuid
+  itemId    String           @map("item_id") @db.Uuid
+  position  Int
+  label     String
+  checked   Boolean
+
+  @@id([recordId, itemId])
+  @@unique([recordId, position])
+  @@index([itemId])
+  @@map("attendance_kit_item")
+}
+
+/// Pembatalan terkontrol satu catatan (ACTIVE → VOIDED), APPEND-ONLY. Bukti asli tetap tersimpan privat.
+model AttendanceVoid {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  recordId       String           @unique @map("record_id") @db.Uuid
+  record         AttendanceRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  activityId     String           @map("activity_id") @db.Uuid
+  formId         String           @map("form_id") @db.Uuid
+  sessionId      String           @map("session_id") @db.Uuid
+  reasonCode     String           @map("reason_code") @db.VarChar(32)
+  reasonText     String?          @map("reason_text")
+  voidedAt       DateTime         @map("voided_at") @db.Timestamptz(6)
+  actorSessionId String?          @map("actor_session_id") @db.Uuid
+  requestId      String?          @map("request_id")
+
+  @@index([activityId, voidedAt])
+  @@map("attendance_void")
+}
+
+// ── M4: snapshot seleksi hapus massal Database Pegawai (docs/milestones/M4/07) ──
+
+enum BulkScope {
+  IDS
+  FILTER
+
+  @@map("bulk_scope")
+}
+
+/// Snapshot pilihan (ID + versi) untuk pratinjau/konfirmasi hapus massal. Tanpa identitas; kedaluwarsa 30 menit.
+model PersonBulkBatch {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  kind             PersonKind
+  scope            BulkScope
+  personIds        String[]     @map("person_ids") @db.Uuid
+  versions         Int[]
+  filter           Json
+  total            Int
+  deletable        Int
+  protectedCount   Int          @map("protected_count")
+  status           ImportStatus @default(PREVIEW)
+  createdBySession String?      @map("created_by_session") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt        DateTime     @map("expires_at") @db.Timestamptz(6)
+  decidedAt        DateTime?    @map("decided_at") @db.Timestamptz(6)
+
+  @@index([status, expiresAt])
+  @@map("person_bulk_batch")
+}
+
+// ── M7 Finalization, Archive & Correction (migrasi 20261209090000_m7_finalization_archive_correction) ──
+// FK, CHECK, indeks parsial & trigger immutable ditulis manual di migrasi (relasi skalar seperti AttendanceVoid).
+
+enum FinalizationJobStatus {
+  QUEUED
+  RUNNING
+  VERIFYING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// Job finalisasi persisten (lease/fencing; satu aktif per kegiatan). Status lifecycle kegiatan terpisah.
+model FinalizationJob {
+  id                 String                @id @db.Uuid
+  activityId         String                @map("activity_id") @db.Uuid
+  requestKey         String                @unique @map("request_key") @db.Uuid
+  status             FinalizationJobStatus @default(QUEUED)
+  reason             String
+  requestedBySession String?               @map("requested_by_session") @db.Uuid
+  requestedAt        DateTime              @default(now()) @map("requested_at") @db.Timestamptz(6)
+  sourceFingerprint  String                @map("source_fingerprint")
+  docsTotal          Int                   @map("docs_total")
+  docsDone           Int                   @default(0) @map("docs_done")
+  steps              Json                  @default("[]")
+  attempt            Int                   @default(0)
+  leaseOwner         String?               @map("lease_owner")
+  leaseExpiresAt     DateTime?             @map("lease_expires_at") @db.Timestamptz(6)
+  heartbeatAt        DateTime?             @map("heartbeat_at") @db.Timestamptz(6)
+  cancelRequestedAt  DateTime?             @map("cancel_requested_at") @db.Timestamptz(6)
+  startedAt          DateTime?             @map("started_at") @db.Timestamptz(6)
+  finishedAt         DateTime?             @map("finished_at") @db.Timestamptz(6)
+  errorCode          String?               @map("error_code")
+  errorMessage       String?               @map("error_message")
+  archiveVersionId   String?               @map("archive_version_id") @db.Uuid
+
+  @@map("finalization_job")
+}
+
+/// Hasil sementara job yang belum commit (dihapus saat gagal/batal/sukses). BUKAN arsip.
+model FinalizationStaging {
+  jobId          String  @map("job_id") @db.Uuid
+  kind           String
+  orientation    String
+  pdf            Bytes
+  sha256         String  @db.Char(64)
+  byteSize       Int     @map("byte_size")
+  pageCount      Int     @map("page_count")
+  rowCount       Int     @map("row_count")
+  signatureCount Int     @map("signature_count")
+  renderMs       Int     @map("render_ms")
+  codec          String  @default("raw")
+  storedSha256   String? @map("stored_sha256") @db.Char(64)
+
+  @@id([jobId, kind, orientation])
+  @@map("finalization_staging")
+}
+
+/// Versi arsip final (immutable). Supersesi = turunan (versi lebih baru yang berhasil), bukan mutasi.
+model DocumentArchiveVersion {
+  id                 String   @id @db.Uuid
+  activityId         String   @map("activity_id") @db.Uuid
+  versionNo          Int      @map("version_no")
+  jobId              String   @unique @map("job_id") @db.Uuid
+  finalizedAt        DateTime @map("finalized_at") @db.Timestamptz(6)
+  finalizedBySession String?  @map("finalized_by_session") @db.Uuid
+  reason             String
+  snapshotAt         DateTime @map("snapshot_at") @db.Timestamptz(6)
+  sourceFingerprint  String   @map("source_fingerprint")
+  docCount           Int      @map("doc_count")
+  manifest           Json
+  manifestSha256     String   @map("manifest_sha256") @db.Char(64)
+
+  @@unique([activityId, versionNo])
+  @@map("document_archive_version")
+}
+
+/// Metadata satu PDF arsip (byte di DocumentArchiveBlob; daftar tidak memuat blob).
+model DocumentArchive {
+  id             String   @id @db.Uuid
+  versionId      String   @map("version_id") @db.Uuid
+  activityId     String   @map("activity_id") @db.Uuid
+  kind           String
+  orientation    String
+  sha256         String   @db.Char(64)
+  byteSize       Int      @map("byte_size")
+  pageCount      Int      @map("page_count")
+  rowCount       Int      @map("row_count")
+  signatureCount Int      @map("signature_count")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([versionId, kind, orientation])
+  @@index([activityId, kind, orientation])
+  @@map("document_archive")
+}
+
+model DocumentArchiveBlob {
+  archiveId    String  @id @map("archive_id") @db.Uuid
+  pdf          Bytes
+  /// M8: "raw" (arsip lama & bawaan) atau "gzip" (lossless); SHA-256 & ukuran ASLI tetap di DocumentArchive.
+  codec        String  @default("raw")
+  storedSize   Int?    @map("stored_size")
+  storedSha256 String? @map("stored_sha256") @db.Char(64)
+
+  @@map("document_archive_blob")
+}
+
+/// Akses pengisian ulang individual (token opaque; hanya digest SHA-256 tersimpan).
+model CorrectionGrant {
+  id               String    @id @db.Uuid
+  activityId       String    @map("activity_id") @db.Uuid
+  formId           String    @map("form_id") @db.Uuid
+  sessionId        String    @map("session_id") @db.Uuid
+  rosterEntryId    String    @map("roster_entry_id") @db.Uuid
+  sourceRecordId   String?   @map("source_record_id") @db.Uuid
+  tokenSha256      String    @unique @map("token_sha256") @db.Char(64)
+  reason           String
+  validUntil       DateTime  @map("valid_until") @db.Timestamptz(6)
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(6)
+  createdBySession String?   @map("created_by_session") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason    String?   @map("revoked_reason")
+  revokedBySession String?   @map("revoked_by_session") @db.Uuid
+  usedAt           DateTime? @map("used_at") @db.Timestamptz(6)
+  usedRecordId     String?   @map("used_record_id") @db.Uuid
+
+  @@index([activityId, createdAt])
+  @@map("correction_grant")
+}
+
+/// Kredensial otorisasi khusus PO (Argon2id; satu aktif). Tidak dapat dibuat/direset oleh sesi admin.
+model PoAuthorizationCredential {
+  id         String    @id @db.Uuid
+  secretHash String    @map("secret_hash")
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@map("po_authorization_credential")
+}
+
+/// Resolusi identitas Lainnya (append-only). Snapshot/TTD tidak pernah diubah.
+model OtherIdentityResolution {
+  id               String   @id @db.Uuid
+  activityId       String   @map("activity_id") @db.Uuid
+  rosterEntryId    String   @map("roster_entry_id") @db.Uuid
+  action           String
+  personId         String?  @map("person_id") @db.Uuid
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBySession String?  @map("created_by_session") @db.Uuid
+
+  @@index([rosterEntryId, createdAt])
+  @@map("other_identity_resolution")
+}
+
+/// Versi kebijakan retensi JRA (append-only; tanpa default durasi; tanpa pemusnahan otomatis).
+model RetentionPolicyVersion {
+  id                 String   @id @db.Uuid
+  versionNo          Int      @unique @map("version_no")
+  classificationCode String?  @map("classification_code")
+  classificationName String?  @map("classification_name")
+  legalBasis         String?  @map("legal_basis")
+  retentionTrigger   String?  @map("retention_trigger")
+  activePeriod       String?  @map("active_period")
+  inactivePeriod     String?  @map("inactive_period")
+  finalDisposition   String   @default("BELUM_DITETAPKAN") @map("final_disposition")
+  verificationStatus String   @default("BELUM_DITETAPKAN") @map("verification_status")
+  notes              String?
+  reason             String
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBySession   String?  @map("created_by_session") @db.Uuid
+
+  @@map("retention_policy_version")
+}
+
+/// Penahanan pemusnahan per kegiatan (peristiwa append-only; status = peristiwa terakhir).
+model RetentionHoldEvent {
+  id               String   @id @db.Uuid
+  activityId       String   @map("activity_id") @db.Uuid
+  action           String
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBySession String?  @map("created_by_session") @db.Uuid
+
+  @@index([activityId, createdAt])
+  @@map("retention_hold_event")
+}

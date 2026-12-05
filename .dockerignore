@@ -1,0 +1,17 @@
+# Konteks build worker PDF: hanya yang dibutuhkan; tanpa rahasia/data lokal.
+.git
+.env
+.env.*
+!.env.example
+.local
+var
+node_modules
+.next
+.next-*
+database pegawai
+tests
+docs
+*.log
+*.dump
+*.pdf
+*.xlsx

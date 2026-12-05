@@ -1,0 +1,38 @@
+# Absen Digital — Worker PDF (Google Cloud Run). Mesin PDF yang sama dengan aplikasi; lihat pdf-worker/server.ts.
+# Arial TIDAK ada di repositori: sediakan berkas font berlisensi server di `pdf-worker/private-fonts/` (gitignored)
+# HANYA di konteks build privat (Cloud Build / mesin operator). Build GAGAL bila font tidak ada — tanpa font substitusi.
+# Image wajib disimpan di registry PRIVAT (Artifact Registry) karena memuat font berlisensi.
+FROM node:26.13.1-bookworm-slim
+
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    ABSEN_RUNTIME_ROLE=worker
+
+WORKDIR /app
+COPY package.json package-lock.json .npmrc .nvmrc ./
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+# Dependensi persis (lockfile). Script instalasi dijalankan eksplisit setelahnya.
+RUN npm ci --include=dev --ignore-scripts \
+ && npx prisma generate \
+ && npx playwright install --with-deps chromium \
+ && apt-get install -y --no-install-recommends fontconfig \
+ && rm -rf /var/lib/apt/lists/*
+
+# Arial berlisensi (privat) → wajib ada.
+COPY pdf-worker/private-fonts/ /usr/share/fonts/truetype/arial/
+RUN test -n "$(ls /usr/share/fonts/truetype/arial/*.ttf 2>/dev/null)" || (echo "Arial berlisensi tidak ditemukan di pdf-worker/private-fonts/ — build dihentikan." && exit 1) \
+ && fc-cache -f \
+ && fc-list :family=Arial family | grep -qi arial
+
+COPY tsconfig.json ./
+COPY assets ./assets
+COPY workers ./workers
+COPY src ./src
+COPY pdf-worker/server.ts ./pdf-worker/server.ts
+
+RUN useradd --create-home --uid 10001 absen && chown -R absen /app
+USER absen
+EXPOSE 8080
+CMD ["node", "--conditions=react-server", "--import", "tsx", "pdf-worker/server.ts"]

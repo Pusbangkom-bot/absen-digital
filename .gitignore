@@ -1,0 +1,75 @@
+# ── Dependensi & build output ─────────────────────────────
+node_modules/
+.next/
+.next-*/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+/src/generated/
+
+# ── Environment, kredensial, rahasia ──────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets/
+
+# ── Database lokal, dump, binary PostgreSQL portabel ──────
+.local/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+*.backup
+pgdata/
+
+# ── Storage privat & artefak (TTD, PDF, data pegawai) ─────
+var/
+storage/
+private/
+data-pegawai/
+*.signature.png
+# PDF administratif aktual tidak pernah di-commit. Pengecualian eksplisit hanya
+# untuk sampel fiktif paket audit (referensi M0).
+*.pdf
+*.xlsx
+*.xls
+*.csv
+!assets/fixtures/*.csv
+
+# ── Data aktual & berkas lokal non-aplikasi (Clean Release) ──
+/database pegawai/
+# Ditulis otomatis oleh `next dev` (blok agen Next.js) — bukan bagian rilis.
+/AGENTS.md
+# Font berlisensi untuk image worker PDF (hanya konteks build privat).
+/pdf-worker/private-fonts/
+# Arsip pengembangan tidak pernah berada di repo ini.
+*.bundle
+*.tar
+
+# ── Test output ───────────────────────────────────────────
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# ── Temporary & OS ────────────────────────────────────────
+tmp/
+temp/
+*.tmp
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
