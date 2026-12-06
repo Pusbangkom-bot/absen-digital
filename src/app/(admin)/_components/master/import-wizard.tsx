@@ -44,6 +44,7 @@ type Row = {
   resolution: "MATCH_EXISTING" | "CREATE_NEW" | null;
   resolutionPersonId: string | null;
 };
+type CommitSummary = { created: number; updated: number; unchanged: number; unitsCreated: number };
 type Summary = {
   id: string;
   kind: PersonKind;
@@ -59,7 +60,10 @@ type Summary = {
   unresolved: { possibleDuplicates: number; conflicts: number };
   blockers: string[];
   canCommit: boolean;
+  commitSummary?: CommitSummary | null;
+  commitSummaryMissing?: boolean;
 };
+const RECONCILE_BACKOFF_MS = [1500, 3000, 4500] as const;
 type PreviewPage = { summary: Summary; rows: Row[]; total: number; page: number; pageCount: number };
 type UploadResult =
   | { status: "PREVIEW"; batchId: string }
@@ -147,10 +151,18 @@ export function ImportWizard({ initialKind }: { initialKind: PersonKind }) {
   const [busy, setBusy] = React.useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [commitError, setCommitError] = React.useState<string | null>(null);
+  const [commitUncertain, setCommitUncertain] = React.useState(false);
   const [unitsOptimistic, setUnitsOptimistic] = React.useState<boolean | null>(null);
-  const [result, setResult] = React.useState<null | { created: number; updated: number; unchanged: number; unitsCreated: number }>(null);
+  const [result, setResult] = React.useState<null | CommitSummary>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const headingRef = React.useRef<HTMLHeadingElement>(null);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const internal = kind === "INTERNAL";
   const dbLabel = internal ? "Database Pegawai" : "Database Eksternal";
   const dbHref = internal ? "/pegawai" : "/eksternal";
@@ -238,18 +250,107 @@ export function ImportWizard({ initialKind }: { initialKind: PersonKind }) {
     return true;
   }
 
+  const applyReconciledPreview = React.useCallback(
+    (data: PreviewPage): "committed" | "terminal" | "preview" => {
+      const sum = data.summary;
+      if (sum.status === "COMMITTED") {
+        if (sum.commitSummary && !sum.commitSummaryMissing) {
+          setConfirmOpen(false);
+          setCommitError(null);
+          setCommitUncertain(false);
+          setResult(sum.commitSummary);
+          setStep("done");
+          router.refresh();
+          return "committed";
+        }
+        setPreview(data);
+        setCommitUncertain(false);
+        setCommitError(
+          "Impor tercatat sudah tersimpan di server, tetapi ringkasan hasil tidak dapat diverifikasi. Periksa daftar master secara langsung sebelum melakukan impor ulang.",
+        );
+        return "terminal";
+      }
+      setPreview(data);
+      if (sum.status === "EXPIRED") {
+        setCommitUncertain(false);
+        setCommitError("Pratinjau sudah kedaluwarsa. Unggah ulang berkas.");
+        return "terminal";
+      }
+      if (sum.status === "ABANDONED") {
+        setCommitUncertain(false);
+        setCommitError("Pratinjau ini telah dibatalkan.");
+        return "terminal";
+      }
+      return "preview";
+    },
+    [router],
+  );
+
+  /**
+   * M9.3B.2-R1 (OPT-5): rekonsiliasi status read-only terbatas (maks. 3 kali GET, tanpa retry POST otomatis)
+   * ketika jawaban commit terputus di jaringan/gateway (status 0 atau >= 500).
+   */
+  const reconcileCommitStatus = React.useCallback(
+    async (id: string, maxAttempts: number) => {
+      setBusy("reconcile");
+      let sawPreview = false;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (attempt > 0) {
+          const delay = RECONCILE_BACKOFF_MS[Math.min(attempt - 1, RECONCILE_BACKOFF_MS.length - 1)]!;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          if (!mountedRef.current) return;
+        }
+        const check = await api<PreviewPage>(`/api/admin/master/import/${id}?page=1`);
+        if (!mountedRef.current) return;
+        if (check.ok) {
+          const outcome = applyReconciledPreview(check.data);
+          if (outcome === "committed" || outcome === "terminal") {
+            setBusy(null);
+            return;
+          }
+          sawPreview = true;
+        } else if (check.status === 401) {
+          setBusy(null);
+          return;
+        } else if (check.status >= 400 && check.status < 500) {
+          setCommitUncertain(false);
+          setCommitError(check.message);
+          setBusy(null);
+          return;
+        }
+      }
+      setBusy(null);
+      setCommitUncertain(true);
+      setCommitError(
+        sawPreview
+          ? "Koneksi terputus sebelum jawaban server diterima. Status saat ini masih pratinjau — transaksi sebelumnya mungkin masih berjalan atau batal. Gunakan tombol Periksa status terlebih dahulu sebelum mencoba simpan ulang."
+          : "Tidak dapat memastikan status penyimpanan karena gangguan koneksi. Gunakan tombol Periksa status atau periksa daftar master sebelum mencoba lagi.",
+      );
+    },
+    [api, applyReconciledPreview],
+  );
+
   async function commit() {
     if (!batchId) return;
     setBusy("commit");
     setCommitError(null);
-    const res = await api<{ summary: { created: number; updated: number; unchanged: number; unitsCreated: number } }>(`/api/admin/master/import/${batchId}`, { method: "POST", body: { action: "commit" } });
-    setBusy(null);
+    setCommitUncertain(false);
+    const res = await api<{ summary: CommitSummary; replayed?: boolean }>(`/api/admin/master/import/${batchId}`, { method: "POST", body: { action: "commit" } });
+    if (!mountedRef.current) return;
     if (!res.ok) {
+      if (res.status === 0 || res.status >= 500) {
+        setCommitError("Koneksi terputus saat menyimpan. Memeriksa status di server tanpa mengirim ulang…");
+        await reconcileCommitStatus(batchId, 3);
+        return;
+      }
+      setBusy(null);
       setCommitError(res.message);
       await loadPreview(batchId, filter, page);
       return;
     }
+    setBusy(null);
     setConfirmOpen(false);
+    setCommitUncertain(false);
     setResult(res.data.summary);
     setStep("done");
     router.refresh();
@@ -267,6 +368,8 @@ export function ImportWizard({ initialKind }: { initialKind: PersonKind }) {
     setPreview(null);
     setResult(null);
     setError(null);
+    setCommitError(null);
+    setCommitUncertain(false);
     setMappingNeed(null);
     setSheetChoice(null);
   }
@@ -690,6 +793,25 @@ export function ImportWizard({ initialKind }: { initialKind: PersonKind }) {
             ) : null}
           </section>
 
+          {commitUncertain && batchId ? (
+            <section role="status" className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="import-uncertain">
+              <div className="flex items-start gap-2.5 text-[13px] text-fg">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                <span>{commitError ?? "Status penyimpanan belum dapat dipastikan. Periksa status terlebih dahulu sebelum mencoba simpan ulang."}</span>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy === "reconcile"}
+                loadingLabel="Memeriksa status…"
+                onClick={() => void reconcileCommitStatus(batchId, 1)}
+                data-testid="import-check-status"
+              >
+                Periksa status
+              </Button>
+            </section>
+          ) : null}
+
           <div className="glass sticky bottom-3 z-10 flex flex-col gap-2 rounded-[var(--radius-card)] p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
             <p className="px-1 text-[12.5px] text-fg-muted">
               {s.canCommit
@@ -703,7 +825,7 @@ export function ImportWizard({ initialKind }: { initialKind: PersonKind }) {
               <Button variant="secondary" size="sm" onClick={() => void abandon()}>
                 <RotateCcw aria-hidden="true" /> Unggah ulang
               </Button>
-              <Button size="sm" disabled={!s.canCommit} onClick={() => { setCommitError(null); setConfirmOpen(true); }} data-testid="import-commit">
+              <Button size="sm" disabled={!s.canCommit || busy === "reconcile"} onClick={() => { setCommitError(null); setConfirmOpen(true); }} data-testid="import-commit">
                 Konfirmasi & Simpan
               </Button>
             </div>
@@ -714,8 +836,8 @@ export function ImportWizard({ initialKind }: { initialKind: PersonKind }) {
             onOpenChange={setConfirmOpen}
             tone="primary"
             title="Simpan hasil impor?"
-            confirmLabel="Ya, simpan semua"
-            busy={busy === "commit"}
+            confirmLabel={busy === "reconcile" ? "Memeriksa status…" : "Ya, simpan semua"}
+            busy={busy === "commit" || busy === "reconcile"}
             error={commitError}
             onConfirm={() => void commit()}
             description={

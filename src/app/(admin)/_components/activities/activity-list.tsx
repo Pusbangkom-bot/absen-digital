@@ -72,7 +72,7 @@ export function ActivityList({ data, filters, organizers }: { data: ListData; fi
         title="Kegiatan"
         description="Pelatihan dan nonpelatihan: draf, publikasi, jadwal, peserta, dan pengajar."
         actions={
-          <Link href="/kegiatan/baru" className={buttonVariants({ size: "sm" })} data-testid="new-activity">
+          <Link prefetch={false} href="/kegiatan/baru" className={buttonVariants({ size: "sm" })} data-testid="new-activity">
             <CalendarPlus aria-hidden="true" /> Buat Kegiatan Baru
           </Link>
         }
@@ -137,7 +137,7 @@ export function ActivityList({ data, filters, organizers }: { data: ListData; fi
               title="Belum ada kegiatan"
               description="Buat kegiatan pelatihan atau nonpelatihan pertama melalui Smart Activity Wizard."
               action={
-                <Link href="/kegiatan/baru" className={buttonVariants({ size: "sm" })}>
+                <Link prefetch={false} href="/kegiatan/baru" className={buttonVariants({ size: "sm" })}>
                   <CalendarPlus aria-hidden="true" /> Buat Kegiatan Baru
                 </Link>
               }
@@ -166,7 +166,7 @@ export function ActivityList({ data, filters, organizers }: { data: ListData; fi
                   {data.items.map((a) => (
                     <tr key={a.id} className="bg-surface/35 align-top hover:bg-surface/80">
                       <td className="px-4 py-3">
-                        <Link href={a.status === "DRAF" ? `/kegiatan/${a.id}/wizard` : `/kegiatan/${a.id}`} className="font-medium text-fg underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">
+                        <Link prefetch={false} href={a.status === "DRAF" ? `/kegiatan/${a.id}/wizard` : `/kegiatan/${a.id}`} className="font-medium text-fg underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">
                           {a.name || <span className="italic text-fg-muted">(Nama belum diisi)</span>}
                         </Link>
                         <span className="block text-[12px] text-fg-muted">{a.category}</span>
@@ -191,7 +191,7 @@ export function ActivityList({ data, filters, organizers }: { data: ListData; fi
               {data.items.map((a) => (
                 <li key={a.id} className="flex flex-col gap-1.5 px-4 py-4">
                   <div className="flex items-start justify-between gap-2">
-                    <Link href={a.status === "DRAF" ? `/kegiatan/${a.id}/wizard` : `/kegiatan/${a.id}`} className="font-medium text-fg">
+                    <Link prefetch={false} href={a.status === "DRAF" ? `/kegiatan/${a.id}/wizard` : `/kegiatan/${a.id}`} className="font-medium text-fg">
                       {a.name || "(Nama belum diisi)"}
                     </Link>
                     <Actions a={a} onDuplicate={() => setDup(a)} onDelete={() => setDeleting(a)} />
@@ -250,7 +250,7 @@ function Actions({ a, onDuplicate, onDelete }: { a: ListItem; onDuplicate: () =>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} className="glass-strong z-50 min-w-[200px] rounded-[12px] p-1">
           <DropdownMenu.Item asChild className={cls}>
-            <Link href={a.status === "DRAF" ? `/kegiatan/${a.id}/wizard` : `/kegiatan/${a.id}`}>
+            <Link prefetch={false} href={a.status === "DRAF" ? `/kegiatan/${a.id}/wizard` : `/kegiatan/${a.id}`}>
               <Pencil className="size-4" aria-hidden="true" /> {a.status === "DRAF" ? "Lanjutkan draf" : "Buka workspace"}
             </Link>
           </DropdownMenu.Item>

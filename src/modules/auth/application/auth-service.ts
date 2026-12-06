@@ -126,11 +126,15 @@ export async function validateSession(
   now: Date = new Date(),
 ): Promise<AdminSessionView | null> {
   if (!token || token.length < 32 || token.length > 128) return null;
-  const s = await db().adminSession.findUnique({
-    where: { tokenHash: sha256(token) },
-    include: { account: { select: { username: true, isActive: true } } },
-  });
-  if (!s || !s.account.isActive) return null;
+  // M9.3B.2: satu kueri JOIN (sebelumnya `include` Prisma = dua kueri berurutan: sesi lalu akun). Dipanggil pada SETIAP
+  // permintaan admin (halaman, prefetch, API, polling) → hemat satu round-trip DB tanpa mengubah aturan validasi.
+  const rows = await db().$queryRaw<Array<{ id: string; account_id: string; created_at: Date; last_seen_at: Date; idle_expires_at: Date; absolute_expires_at: Date; revoked_at: Date | null; username: string; is_active: boolean }>>`
+    SELECT s."id", s."account_id", s."created_at", s."last_seen_at", s."idle_expires_at", s."absolute_expires_at", s."revoked_at", a."username", a."is_active"
+    FROM "admin_session" s JOIN "admin_account" a ON a."id" = s."account_id"
+    WHERE s."token_hash" = ${sha256(token)}`;
+  const row = rows[0];
+  if (!row || row.is_active !== true) return null;
+  const s = { id: row.id, accountId: row.account_id, createdAt: row.created_at, lastSeenAt: row.last_seen_at, idleExpiresAt: row.idle_expires_at, absoluteExpiresAt: row.absolute_expires_at, revokedAt: row.revoked_at, account: { username: row.username } };
   if (evaluateSession(s, now) !== "ACTIVE") return null;
 
   let idleExpiresAt = s.idleExpiresAt;

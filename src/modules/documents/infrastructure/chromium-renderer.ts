@@ -1,4 +1,7 @@
-import { chromium, type Browser, type BrowserContext } from "playwright";
+// M9.3B.2: `playwright` dimuat MALAS (hanya saat render). Impor tingkat atas memuat playwright-core yang membaca
+// `browsers.json` lewat require dinamis — tidak terlacak bundler serverless → seluruh halaman/rute yang mengimpor
+// modul documents gagal dimuat (HTTP 500 /dokumen di Netlify) walau PDF tidak pernah dirender di sana.
+import type { Browser, BrowserContext } from "playwright";
 import type { Orientation } from "../domain/model";
 
 /**
@@ -74,8 +77,8 @@ function release(): void {
 
 function getBrowser(): Promise<Browser> {
   if (!browserPromise) {
-    browserPromise = chromium
-      .launch({ headless: true })
+    browserPromise = import("playwright")
+      .then(({ chromium }) => chromium.launch({ headless: true }))
       .then((b) => {
         b.on("disconnected", () => {
           browserPromise = null;

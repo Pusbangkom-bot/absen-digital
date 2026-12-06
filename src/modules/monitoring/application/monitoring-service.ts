@@ -21,14 +21,21 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const wibDate = (d: Date) => new Date(d.getTime() + WIB).toISOString().slice(0, 10);
 const wibTime = (d: Date) => new Date(d.getTime() + WIB).toISOString().slice(11, 16);
 
+/**
+ * Snapshot konsisten REPEATABLE READ + READ ONLY. M9.3B.2: kedua mode ditetapkan dalam SATU pernyataan
+ * `SET TRANSACTION` (pernyataan pertama transaksi; semantik PostgreSQL identik dengan opsi `isolationLevel` Prisma
+ * yang mengirim `SET TRANSACTION ISOLATION LEVEL` terpisah) — hemat satu round-trip per snapshot tanpa melonggarkan
+ * isolasi. `SHOW` diuji integrasi (`m93b2-snapshot.int.test.ts`).
+ */
+export const SNAPSHOT_MODE_SQL = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
 export async function snapshot<T>(fn: (tx: Tx, now: Date) => Promise<T>): Promise<T> {
   return db().$transaction(
     async (tx) => {
-      await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+      await tx.$executeRawUnsafe(SNAPSHOT_MODE_SQL);
       const now = (await tx.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`)[0]!.now;
       return fn(tx, now);
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000, maxWait: 10_000 },
+    { timeout: 20_000, maxWait: 10_000 },
   );
 }
 
@@ -166,7 +173,27 @@ export const CENTER_PAGE_SIZE = 15;
 const CENTER_SCOPE_CAP = 2_000;
 
 export async function monitoringCenter(query: CenterQuery): Promise<CenterResult> {
+  return snapshot(async (tx, now) => centerResult(await centerItems(tx, now, query), query, now));
+}
+
+/**
+ * M9.3B.2 — beberapa tampilan Monitoring Center dari SATU snapshot (Dashboard: semua/BERLANGSUNG/TERJADWAL).
+ * Setiap hasil identik dengan `monitoringCenter({ ...base, ...view })`, tetapi seluruh tampilan memakai `now` &
+ * snapshot yang sama dan hanya satu transaksi (sebelumnya tiga transaksi paralel). Hanya `status`/`page` yang boleh
+ * berbeda; status FINAL mengubah klausa WHERE sehingga tidak boleh dicampur.
+ */
+export async function monitoringCenterViews(base: Omit<CenterQuery, "status" | "page">, views: ReadonlyArray<Pick<CenterQuery, "status" | "page">>): Promise<CenterResult[]> {
+  if (views.some((v) => v.status === "FINAL")) throw new AppError("VALIDATION_FAILED");
   return snapshot(async (tx, now) => {
+    const computed = await centerItems(tx, now, base);
+    return views.map((v) => centerResult(computed, { ...base, ...v }, now));
+  });
+}
+
+type CenterComputed = Awaited<ReturnType<typeof centerItems>>[number];
+
+/** Pemuat Monitoring Center (di dalam snapshot): kegiatan + metrik per pasangan, TANPA filter status/halaman. */
+async function centerItems(tx: Tx, now: Date, query: CenterQuery) {
     const today = wibDate(now);
     const where: Prisma.ActivityWhereInput = { deletedAt: null, status: { in: ["DIPUBLIKASIKAN", "FINAL"] } };
     const and: Prisma.ActivityWhereInput[] = [];
@@ -232,7 +259,11 @@ export async function monitoringCenter(query: CenterQuery): Promise<CenterResult
       // Form pendukung yang dibuka (mis. check-in H-1) membuat kegiatan tampak "aktif" — berlabel terpisah.
       return { item, open, agg, ongoing: a.status === "DIPUBLIKASIKAN" && (phase === "BERLANGSUNG" || open.length > 0 || item.auxOpen.length > 0) };
     });
+    return computed;
+}
 
+/** Filter status, urutan, KPI, dan halaman (murni; tidak mengubah `computed`). */
+function centerResult(computed: readonly CenterComputed[], query: CenterQuery, now: Date): CenterResult {
     const filtered = computed.filter((c) => {
       switch (query.status) {
         case "AKTIF":
@@ -245,7 +276,7 @@ export async function monitoringCenter(query: CenterQuery): Promise<CenterResult
           return true;
       }
     });
-    const rank = (c: (typeof computed)[number]) => (c.item.openPairs > 0 || c.item.auxOpen.length > 0 ? 0 : c.item.phase === "BERLANGSUNG" ? 1 : c.item.phase === "TERJADWAL" ? 2 : 3);
+    const rank = (c: CenterComputed) => (c.item.openPairs > 0 || c.item.auxOpen.length > 0 ? 0 : c.item.phase === "BERLANGSUNG" ? 1 : c.item.phase === "TERJADWAL" ? 2 : 3);
     filtered.sort((x, y) => {
       const r = rank(x) - rank(y);
       if (r) return r;
@@ -278,7 +309,6 @@ export async function monitoringCenter(query: CenterQuery): Promise<CenterResult
       pageSize: CENTER_PAGE_SIZE,
       pageCount,
     };
-  });
 }
 
 // ── Monitoring per kegiatan ──────────────────────────────────────────────────

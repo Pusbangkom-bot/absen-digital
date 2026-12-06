@@ -31,7 +31,12 @@ export function compareMigrations(applied: Array<{ name: string; finished: boole
   return problems;
 }
 
-export async function runStartupPreflight(opts: { connectionString?: string; query?: Query } = {}): Promise<PreflightResult> {
+/**
+ * `appDb: true` (M9.3B.2, target cloud): pemeriksaan IDENTIK, tetapi kueri lewat pool aplikasi (`db()`) — bukan klien
+ * `pg` terpisah yang dibuang. Di serverless satu handshake TCP+TLS+auth per cold start hilang dan koneksi yang sama
+ * langsung siap untuk permintaan pertama. Target lokal tetap memakai klien khusus (perilaku M8).
+ */
+export async function runStartupPreflight(opts: { connectionString?: string; query?: Query; appDb?: boolean } = {}): Promise<PreflightResult> {
   const expected = EXPECTED_MIGRATIONS;
   const base: PreflightResult = { ok: false, problems: [], applied: 0, expected: expected.length, latestApplied: null, latestExpected: expected[expected.length - 1]! };
   let client: pg.Client | null = null;
@@ -45,17 +50,30 @@ export async function runStartupPreflight(opts: { connectionString?: string; que
         // Pesan konfigurasi hanya menyebut NAMA variabel, tidak pernah nilainya.
         return { ...base, problems: [{ code: "ENV", message: err instanceof Error ? err.message : "Konfigurasi environment tidak valid.", action: "Periksa berkas .env sesuai .env.example (tanpa menyalin rahasia ke log/chat), lalu jalankan ulang." }] };
       }
-      const cs = opts.connectionString ?? process.env.DATABASE_URL ?? "";
-      client = new pg.Client({ connectionString: cs, connectionTimeoutMillis: 5_000, statement_timeout: 10_000, application_name: "absen-preflight" });
-      try {
-        await client.connect();
-      } catch {
-        return { ...base, problems: [{ code: "DB_UNREACHABLE", message: "Database tidak dapat dihubungi.", action: "Pastikan PostgreSQL berjalan (npm run db:status / db:start) dan DATABASE_URL benar, lalu jalankan ulang server." }] };
+      if (opts.appDb) {
+        const { db } = await import("@/shared/db");
+        query = async (sql, params) => ({ rows: await db().$queryRawUnsafe<Array<Record<string, unknown>>>(sql, ...((params as unknown[] | undefined) ?? [])) });
+      } else {
+        const cs = opts.connectionString ?? process.env.DATABASE_URL ?? "";
+        client = new pg.Client({ connectionString: cs, connectionTimeoutMillis: 5_000, statement_timeout: 10_000, application_name: "absen-preflight" });
+        try {
+          await client.connect();
+        } catch {
+          return { ...base, problems: [{ code: "DB_UNREACHABLE", message: "Database tidak dapat dihubungi.", action: "Pastikan PostgreSQL berjalan (npm run db:status / db:start) dan DATABASE_URL benar, lalu jalankan ulang server." }] };
+        }
+        const c = client;
+        query = async (sql, params) => c.query(sql, params as unknown[]);
       }
-      const c = client;
-      query = async (sql, params) => c.query(sql, params as unknown[]);
     }
-    const hasTable = (await query(`SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS ok`)).rows[0]?.ok === true;
+    let existence: Awaited<ReturnType<Query>>;
+    try {
+      existence = await query(`SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS ok`);
+    } catch (err) {
+      // Pool aplikasi: koneksi dibuka pada kueri pertama → kegagalannya = DB tidak terjangkau (tetap gagal-tertutup).
+      if (!opts.appDb) throw err;
+      return { ...base, problems: [{ code: "DB_UNREACHABLE", message: "Database tidak dapat dihubungi.", action: "Periksa DATABASE_URL pada konfigurasi platform (tanpa menyalin rahasia ke log/chat) dan ketersediaan database." }] };
+    }
+    const hasTable = existence.rows[0]?.ok === true;
     if (!hasTable) return { ...base, problems: [{ code: "DB_NOT_INITIALIZED", message: "Database belum diinisialisasi (tabel riwayat migrasi tidak ada).", action: "Untuk instalasi baru: jalankan npm run db:deploy pada database yang benar, lalu jalankan ulang server." }] };
     const rows = (await query(`SELECT "migration_name" AS name, ("finished_at" IS NOT NULL) AS finished, ("rolled_back_at" IS NOT NULL) AS rolled FROM "_prisma_migrations"`)).rows;
     const applied = rows.map((r) => ({ name: String(r.name), finished: r.finished === true, rolledBack: r.rolled === true }));

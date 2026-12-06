@@ -20,19 +20,37 @@ export type AuditEntry = {
 
 type AuditWriter = Pick<Prisma.TransactionClient, "auditLog">;
 
+function toAuditRow(entry: AuditEntry): Prisma.AuditLogCreateManyInput {
+  return {
+    actorKind: entry.actorKind,
+    actorSessionId: entry.actorSessionId ?? null,
+    action: entry.action,
+    entityType: entry.entityType ?? null,
+    entityId: entry.entityId ?? null,
+    activityId: entry.activityId ?? null,
+    reason: entry.reason ?? null,
+    ...(entry.changes !== undefined ? { changes: entry.changes } : {}),
+    requestId: entry.requestId ?? null,
+  };
+}
+
 export async function recordAudit(entry: AuditEntry, tx?: AuditWriter): Promise<void> {
   const client = tx ?? db();
   await client.auditLog.create({
-    data: {
-      actorKind: entry.actorKind,
-      actorSessionId: entry.actorSessionId ?? null,
-      action: entry.action,
-      entityType: entry.entityType ?? null,
-      entityId: entry.entityId ?? null,
-      activityId: entry.activityId ?? null,
-      reason: entry.reason ?? null,
-      ...(entry.changes !== undefined ? { changes: entry.changes } : {}),
-      requestId: entry.requestId ?? null,
-    },
+    data: toAuditRow(entry),
   });
+}
+
+/**
+ * M9.3B.2-R1 (OPT-3): catat banyak entri audit dalam satu kueri per batch (tanpa skipDuplicates),
+ * mempertahankan pemetaan kolom, urutan, trigger append-only, dan integritas transaksi yang sama dengan recordAudit.
+ */
+export async function recordAuditMany(entries: AuditEntry[], tx?: AuditWriter): Promise<void> {
+  if (entries.length === 0) return;
+  const client = tx ?? db();
+  for (let i = 0; i < entries.length; i += 1000) {
+    await client.auditLog.createMany({
+      data: entries.slice(i, i + 1000).map(toAuditRow),
+    });
+  }
 }

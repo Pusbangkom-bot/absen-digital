@@ -283,7 +283,7 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
                         <Progress item={it} />
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <Link href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")} aria-label={`Lihat monitoring ${it.name}`} data-testid="mc-open">
+                        <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")} aria-label={`Lihat monitoring ${it.name}`} data-testid="mc-open">
                           Lihat <ArrowRight aria-hidden="true" />
                         </Link>
                       </td>
@@ -307,7 +307,7 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
                   </div>
                   <OpenSummary item={it} />
                   {it.openPairs ? <Progress item={it} /> : null}
-                  <Link href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")} aria-label={`Lihat monitoring ${it.name}`}>
+                  <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")} aria-label={`Lihat monitoring ${it.name}`}>
                     Lihat monitoring <ArrowRight aria-hidden="true" />
                   </Link>
                 </li>

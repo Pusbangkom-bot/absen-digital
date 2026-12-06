@@ -206,7 +206,7 @@ export function DocumentCenter({ initial, filters, categories, organizers }: { i
                         <DocSummary it={it} />
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <Link href={href(it.id)} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")} aria-label={`Lihat dokumen ${it.name}`} data-testid="dc-open">
+                        <Link prefetch={false} href={href(it.id)} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")} aria-label={`Lihat dokumen ${it.name}`} data-testid="dc-open">
                           Lihat <ArrowRight aria-hidden="true" />
                         </Link>
                       </td>
@@ -229,7 +229,7 @@ export function DocumentCenter({ initial, filters, categories, organizers }: { i
                     <p className="text-[12.5px] text-fg-muted [overflow-wrap:anywhere]">{it.organizerName ?? "—"}</p>
                   </div>
                   <DocSummary it={it} />
-                  <Link href={href(it.id)} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")} aria-label={`Lihat dokumen ${it.name}`}>
+                  <Link prefetch={false} href={href(it.id)} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")} aria-label={`Lihat dokumen ${it.name}`}>
                     Lihat dokumen <ArrowRight aria-hidden="true" />
                   </Link>
                 </li>
