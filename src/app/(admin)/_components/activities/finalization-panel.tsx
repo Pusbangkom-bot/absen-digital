@@ -2,6 +2,7 @@
 
 import { Archive, CheckCircle2, ChevronRight, Circle, CircleAlert, Loader2, LockOpen, ShieldCheck, XCircle } from "lucide-react";
 import * as React from "react";
+import type { PdfEngine } from "@/shared/config/deploy-target";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/ui/cn";
 import { Modal } from "@/shared/ui/dialog";
@@ -15,7 +16,7 @@ type FormSummary = { formType: string; label: string; expected: number; filled: 
 type Readiness = { version: number; status: "DRAF" | "DIPUBLIKASIKAN" | "FINAL"; eligible: boolean; blockers: Blocker[]; kinds: string[]; docsTotal: number; forms: FormSummary[] };
 type Step = { kind: string; orientation: "portrait" | "landscape"; state: "pending" | "running" | "done" };
 type Job = { id: string; status: "QUEUED" | "RUNNING" | "VERIFYING" | "SUCCEEDED" | "FAILED" | "CANCELLED"; docsTotal: number; docsDone: number; steps: Step[]; finishedAt: string | null; errorMessage: string | null; canCancel: boolean; cancelRequested: boolean; archiveVersionNo: number | null };
-type Data = { readiness: Readiness; job: Job | null };
+type Data = { readiness: Readiness; job: Job | null; pdfEngine?: PdfEngine };
 
 const ACTIVE = ["QUEUED", "RUNNING", "VERIFYING"];
 const KIND: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: "Seminar Kit", CHECKIN: "Check-in" };
@@ -98,6 +99,7 @@ export function FinalizationPanel({ activityId, activityName, trial, onChanged, 
   if (!data) return <div className="h-24 rounded-[var(--radius-card)] bg-surface-muted/60 motion-safe:animate-pulse" aria-busy="true" />;
   const r = data.readiness;
   const job = data.job;
+  const browserPrint = data.pdfEngine === "browser-print";
 
   return (
     <section className="glass relative flex flex-col gap-4 overflow-hidden rounded-[var(--radius-card)] p-5 sm:p-6" aria-labelledby={`${ids}-t`} data-testid="finalization-panel">
@@ -113,10 +115,14 @@ export function FinalizationPanel({ activityId, activityName, trial, onChanged, 
             </h2>
             <p className="text-[12.5px] text-fg-muted">
               {r.status === "FINAL"
-                ? "Arsip final tersimpan dan tidak berubah. Unduhan mengambil berkas arsip yang sama persis."
+                ? browserPrint
+                  ? "Snapshot final tersimpan immutable dan kegiatan otomatis keluar dari Monitoring aktif. Cetak ulang PDF tersedia di tab Dokumen / Arsip Final."
+                  : "Arsip final tersimpan dan tidak berubah. Unduhan mengambil berkas arsip yang sama persis."
                 : trial
                   ? "Kegiatan ini tercatat sebagai kegiatan percobaan sehingga tidak dapat difinalisasi. Bila tidak diperlukan, hapus melalui Pengaturan → Hapus Kegiatan."
-                  : "Finalisasi menyimpan arsip PDF seluruh daftar hadir (Portrait & Landscape) dan mengunci kegiatan."}
+                  : browserPrint
+                    ? "Finalisasi menyimpan snapshot data kegiatan final secara atomik ke Arsip Final dan mengunci kegiatan (tanpa rendering PDF di server)."
+                    : "Finalisasi menyimpan arsip PDF seluruh daftar hadir (Portrait & Landscape) dan mengunci kegiatan."}
             </p>
           </div>
         </div>
@@ -127,7 +133,7 @@ export function FinalizationPanel({ activityId, activityName, trial, onChanged, 
                 <LockOpen aria-hidden="true" /> Buka Kembali
               </Button>
               <Button type="button" size="sm" onClick={() => onGoTab("dokumen")} data-testid="archive-open">
-                <Archive aria-hidden="true" /> Unduh Arsip
+                <Archive aria-hidden="true" /> {browserPrint ? "Buka Arsip & Cetak" : "Unduh Arsip"}
               </Button>
             </>
           ) : !trial && !active && r.status === "DIPUBLIKASIKAN" ? (
@@ -198,17 +204,32 @@ export function FinalizationPanel({ activityId, activityName, trial, onChanged, 
       ) : null}
       {job && job.status === "SUCCEEDED" && r.status === "FINAL" && job.finishedAt ? (
         <p className="text-[12.5px] text-fg-muted" data-testid="finalize-success">
-          Difinalisasi {tanggalWib(job.finishedAt)} · {nf.format(job.docsTotal)} dokumen arsip (A4 Portrait & Landscape).
+          {browserPrint
+            ? `Difinalisasi ${tanggalWib(job.finishedAt)} · Arsip snapshot terkunci (${nf.format(r.kinds.length)} jenis daftar hadir · A4 Portrait & Landscape).`
+            : `Difinalisasi ${tanggalWib(job.finishedAt)} · ${nf.format(job.docsTotal)} dokumen arsip (A4 Portrait & Landscape).`}
         </p>
       ) : null}
 
-      {dialog === "final" ? <FinalizeDialog activityId={activityId} activityName={activityName} readiness={r} onClose={() => setDialog(null)} onStarted={() => { setDialog(null); void load(); }} /> : null}
+      {dialog === "final" ? (
+        <FinalizeDialog
+          activityId={activityId}
+          activityName={activityName}
+          readiness={r}
+          browserPrint={browserPrint}
+          onClose={() => setDialog(null)}
+          onStarted={(completedNow) => {
+            setDialog(null);
+            if (completedNow) onChanged();
+            void load();
+          }}
+        />
+      ) : null}
       {dialog === "reopen" ? <ReopenDialog activityId={activityId} versionNo={job?.archiveVersionNo ?? null} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onChanged(); void load(); }} /> : null}
     </section>
   );
 }
 
-function FinalizeDialog({ activityId, activityName, readiness, onClose, onStarted }: { activityId: string; activityName: string; readiness: Readiness; onClose: () => void; onStarted: () => void }) {
+function FinalizeDialog({ activityId, activityName, readiness, browserPrint, onClose, onStarted }: { activityId: string; activityName: string; readiness: Readiness; browserPrint: boolean; onClose: () => void; onStarted: (completedNow: boolean) => void }) {
   const api = useAdminApi();
   const [reason, setReason] = React.useState("");
   const [typed, setTyped] = React.useState("");
@@ -219,10 +240,10 @@ function FinalizeDialog({ activityId, activityName, readiness, onClose, onStarte
   async function submit() {
     if (!ok || busy) return;
     setBusy(true);
-    const r = await api(`/api/admin/activities/${activityId}/finalisasi`, { method: "POST", body: { action: "finalize", version: readiness.version, reason, confirm: typed, requestKey: key.current } });
+    const r = await api<Job>(`/api/admin/activities/${activityId}/finalisasi`, { method: "POST", body: { action: "finalize", version: readiness.version, reason, confirm: typed, requestKey: key.current } });
     setBusy(false);
     if (!r.ok) return setError(r.message);
-    onStarted();
+    onStarted(r.data.status === "SUCCEEDED");
   }
   return (
     <Modal
@@ -264,7 +285,15 @@ function FinalizeDialog({ activityId, activityName, readiness, onClose, onStarte
           ))}
         </dl>
         <p className="text-fg">
-          <span className="font-semibold">{nf.format(readiness.docsTotal)} dokumen final</span> · A4 Portrait & Landscape. Catatan yang belum mengisi akan tetap kosong.
+          {browserPrint ? (
+            <>
+              <span className="font-semibold">Snapshot final untuk {nf.format(readiness.kinds.length)} jenis daftar hadir</span> · dapat dicetak ulang dalam A4 Portrait &amp; Landscape. Catatan yang belum mengisi akan tetap kosong.
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">{nf.format(readiness.docsTotal)} dokumen final</span> · A4 Portrait & Landscape. Catatan yang belum mengisi akan tetap kosong.
+            </>
+          )}
         </p>
         <ReasonField id="finalize-reason" value={reason} onChange={setReason} label="Alasan finalisasi *" />
         <div className="flex flex-col gap-1.5">

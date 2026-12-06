@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { finalizationReadiness, reopenActivity } from "@/modules/activities";
-import { cancelFinalization, latestFinalizationJob, requestFinalization } from "@/modules/archive";
+import { cancelFinalization, finalizeActivitySnapshot, latestFinalizationJob, requestFinalization } from "@/modules/archive";
 import { apiHandler, requireAdminApi } from "@/modules/auth/interface/server";
 import { actorOf, parseJson, routeId } from "@/modules/master-data/interface/http";
 import { kickFinalizationWorker, pdfDelivery } from "@/modules/documents/interface/pdf-worker";
+import { pdfEngine } from "@/shared/config/deploy-target";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -27,7 +28,7 @@ export function GET(req: Request, ctx: Ctx) {
     // "DIPUBLIKASIKAN + SUCCEEDED" yang menghentikan polling dengan panel usang — temuan E2E M7).
     const job = await latestFinalizationJob(id);
     const readiness = await finalizationReadiness(id);
-    return NextResponse.json({ readiness, job });
+    return NextResponse.json({ readiness, job, pdfEngine: pdfEngine() });
   })(req);
 }
 
@@ -40,6 +41,10 @@ export function POST(req: Request, ctx: Ctx) {
     switch (body.action) {
       case "finalize": {
         const delivery = pdfDelivery();
+        if (delivery === "browser-print") {
+          const job = await finalizeActivitySnapshot(id, { version: body.version, reason: body.reason, confirm: body.confirm, requestKey: body.requestKey }, actor);
+          return NextResponse.json(job, { status: 200 });
+        }
         const job = await requestFinalization(id, { version: body.version, reason: body.reason, confirm: body.confirm, requestKey: body.requestKey }, actor);
         if (delivery === "worker") await kickFinalizationWorker();
         return NextResponse.json(job, { status: 202 });

@@ -212,6 +212,12 @@ function LearningMonitoring({ activityId, activityName, training, allowOther, se
         <FreshnessBar lastSuccess={poll.lastSuccess} intervalMs={poll.intervalMs} refreshing={poll.refreshing} error={poll.error} paused={poll.paused} onRefresh={poll.refresh} testId="mon-freshness" />
       </div>
       <StaleBanner error={poll.error} lastSuccess={poll.lastSuccess} onRetry={poll.refresh} />
+      {data?.activity.status === "FINAL" ? (
+        <div role="status" className="flex items-start gap-2 rounded-[12px] border border-accent/40 bg-accent-soft px-3.5 py-2.5 text-[13px] text-accent-soft-fg" data-testid="mon-final-banner">
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>Kegiatan berstatus FINAL. Pemantauan otomatis dihentikan dan absensi ditutup. Data di bawah bersifat riwayat (hanya baca); cetak ulang dokumen tersedia di tab Dokumen (Arsip Final).</span>
+        </div>
+      ) : null}
       {toast ? (
         <div role="status" className="rounded-[12px] border border-success/35 bg-success/10 px-3.5 py-2.5 text-[13px] text-fg" data-testid="void-toast">
           {toast}

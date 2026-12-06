@@ -1,9 +1,11 @@
 "use client";
 
-import { AlertTriangle, BedDouble, CheckCircle2, Download, FileText, Info, Loader2, PackageCheck, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, BedDouble, CheckCircle2, Download, FileText, Info, Loader2, PackageCheck, Printer, RotateCcw, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
-import { Button } from "@/shared/ui/button";
+import type { PdfEngine } from "@/shared/config/deploy-target";
+import { Button, buttonVariants } from "@/shared/ui/button";
 import { cn } from "@/shared/ui/cn";
 import { useAdmin, useAdminApi } from "../admin-context";
 import { Notice, nf } from "../activities/shared";
@@ -13,7 +15,7 @@ import { followPdfWorker } from "./pdf-worker-client";
 type Kind = "PESERTA" | "PENGAJAR" | "UMUM" | "SEMINAR_KIT" | "CHECKIN";
 type Orientation = "portrait" | "landscape";
 type CatalogItem = { kind: Kind; label: string; sections: number; sessions: number; available: boolean; unavailableReason: string | null; unassignedSessions: number; window?: { date: string; endDate: string; start: string; end: string } | null };
-type Catalog = { activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; status: "DRAF" | "DIPUBLIKASIKAN" | "FINAL"; mode: "SEKALI" | "HARIAN" | null; cleared: boolean }; items: CatalogItem[]; cancelledSessions: number };
+type Catalog = { activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; status: "DRAF" | "DIPUBLIKASIKAN" | "FINAL"; mode: "SEKALI" | "HARIAN" | null; cleared: boolean }; pdfEngine?: PdfEngine; items: CatalogItem[]; cancelledSessions: number };
 /** Tombol Hapus: destructive outline (pola tombol Hapus pada Detail Monitoring). */
 const DANGER_OUTLINE = "border-danger/45 text-danger hover:border-danger hover:bg-danger-soft";
 type DlState = { phase: "idle" } | { phase: "loading" } | { phase: "ready"; fileName: string } | { phase: "error"; message: string };
@@ -124,6 +126,9 @@ export function DocumentPanel({ activityId, onDeleteActivity }: { activityId: st
   }
 
   const finalNow = catalog?.activity.status === "FINAL";
+  const browserPrint = catalog?.pdfEngine === "browser-print";
+  const printHref = (kind: Kind) =>
+    `/cetak/dokumen?sumber=kegiatan&kegiatan=${activityId}&jenis=${kind}&orientasi=${orientation}&kembali=${encodeURIComponent(`/kegiatan/${activityId}?tab=dokumen`)}`;
   return (
     <div className="flex flex-col gap-5">
     {finalNow && archive ? <ArchivePanel activityId={activityId} data={archive} /> : null}
@@ -133,7 +138,11 @@ export function DocumentPanel({ activityId, onDeleteActivity }: { activityId: st
         <h2 id={`${ids}-t`} className="text-[15px] font-semibold text-fg">
           Dokumen daftar hadir
         </h2>
-        <p className="text-[12.5px] text-fg-muted">PDF dibentuk dari data saat permintaan unduh. Dokumen ini belum merupakan arsip final.</p>
+        <p className="text-[12.5px] text-fg-muted">
+          {browserPrint
+            ? "Halaman cetak disiapkan dari data kehadiran terkini. Dokumen ini belum merupakan arsip final dan masih dapat berubah sebelum finalisasi."
+            : "PDF dibentuk dari data saat permintaan unduh. Dokumen ini belum merupakan arsip final."}
+        </p>
       </div>
 
       {loadError ? (
@@ -174,7 +183,9 @@ export function DocumentPanel({ activityId, onDeleteActivity }: { activityId: st
                 </label>
               ))}
             </div>
-            <span className="text-[12px] text-fg-muted">Berlaku untuk unduhan berikutnya; bawaan Portrait.</span>
+            <span className="text-[12px] text-fg-muted">
+              {browserPrint ? "Berlaku untuk halaman cetak berikutnya; bawaan Portrait." : "Berlaku untuk unduhan berikutnya; bawaan Portrait."}
+            </span>
           </fieldset>
 
           {catalog.cancelledSessions ? (
@@ -209,35 +220,54 @@ export function DocumentPanel({ activityId, onDeleteActivity }: { activityId: st
                   </div>
                   <div className="flex flex-col items-stretch gap-1.5 sm:items-end">
                     <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
-                    <Button
-                      type="button"
-                      variant={st.phase === "error" ? "secondary" : "primary"}
-                      size="sm"
-                      className="sm:min-w-[124px]"
-                      disabled={!item.available}
-                      loading={loading}
-                      loadingLabel="Menyiapkan PDF…"
-                      onClick={() => void download(item.kind)}
-                      aria-label={`${st.phase === "error" ? "Coba lagi unduh" : "Unduh PDF"} ${item.label}, ${orientation === "portrait" ? "Portrait" : "Landscape"}`}
-                      data-testid={`doc-download-${item.kind}`}
-                    >
-                      {st.phase === "error" ? <RotateCcw aria-hidden="true" /> : <Download aria-hidden="true" />}
-                      {st.phase === "error" ? "Coba lagi" : "Unduh PDF"}
-                    </Button>
+                    {browserPrint ? (
+                      item.available ? (
+                        <Link
+                          href={printHref(item.kind)}
+                          className={cn(buttonVariants({ variant: "primary", size: "sm" }), "sm:min-w-[164px]")}
+                          aria-label={`Cetak atau simpan PDF ${item.label}, ${orientation === "portrait" ? "Portrait" : "Landscape"}`}
+                          data-testid={`doc-print-${item.kind}`}
+                        >
+                          <Printer aria-hidden="true" /> Cetak / Simpan PDF
+                        </Link>
+                      ) : (
+                        <Button type="button" variant="primary" size="sm" className="sm:min-w-[164px]" disabled data-testid={`doc-print-${item.kind}`}>
+                          <Printer aria-hidden="true" /> Cetak / Simpan PDF
+                        </Button>
+                      )
+                    ) : (
+                      <Button
+                        type="button"
+                        variant={st.phase === "error" ? "secondary" : "primary"}
+                        size="sm"
+                        className="sm:min-w-[124px]"
+                        disabled={!item.available}
+                        loading={loading}
+                        loadingLabel="Menyiapkan PDF…"
+                        onClick={() => void download(item.kind)}
+                        aria-label={`${st.phase === "error" ? "Coba lagi unduh" : "Unduh PDF"} ${item.label}, ${orientation === "portrait" ? "Portrait" : "Landscape"}`}
+                        data-testid={`doc-download-${item.kind}`}
+                      >
+                        {st.phase === "error" ? <RotateCcw aria-hidden="true" /> : <Download aria-hidden="true" />}
+                        {st.phase === "error" ? "Coba lagi" : "Unduh PDF"}
+                      </Button>
+                    )}
                     </div>
-                    <p className="min-h-[18px] text-[12px] sm:text-right" role="status" aria-live="polite" data-testid={`doc-status-${item.kind}`}>
-                      {loading ? (
-                        <span className="inline-flex items-center gap-1.5 text-fg-muted">
-                          <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" /> Menyiapkan PDF…
-                        </span>
-                      ) : st.phase === "ready" ? (
-                        <span className="inline-flex items-center gap-1.5 text-fg-muted">
-                          <CheckCircle2 className="size-3.5 text-success" aria-hidden="true" /> PDF siap diunduh
-                        </span>
-                      ) : st.phase === "error" ? (
-                        <span className="text-danger">{st.message}</span>
-                      ) : null}
-                    </p>
+                    {!browserPrint ? (
+                      <p className="min-h-[18px] text-[12px] sm:text-right" role="status" aria-live="polite" data-testid={`doc-status-${item.kind}`}>
+                        {loading ? (
+                          <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                            <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" /> Menyiapkan PDF…
+                          </span>
+                        ) : st.phase === "ready" ? (
+                          <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                            <CheckCircle2 className="size-3.5 text-success" aria-hidden="true" /> PDF siap diunduh
+                          </span>
+                        ) : st.phase === "error" ? (
+                          <span className="text-danger">{st.message}</span>
+                        ) : null}
+                      </p>
+                    ) : null}
                   </div>
                 </li>
               );
@@ -260,7 +290,11 @@ export function DocumentPanel({ activityId, onDeleteActivity }: { activityId: st
             </div>
           ) : null}
 
-          <p className="text-[12px] text-fg-muted">Unduh ulang PDF setelah ada perubahan (mis. tanda tangan dihapus) untuk mendapatkan daftar terbaru. Berkas berisi data pribadi dan tanda tangan peserta. Simpan dan bagikan sesuai ketentuan instansi. Arsip final dibuat saat kegiatan difinalisasi.</p>
+          <p className="text-[12px] text-fg-muted">
+            {browserPrint
+              ? "Untuk menyimpan berkas PDF, pilih Save as PDF / Simpan sebagai PDF pada dialog cetak browser atau perangkat Anda. Dokumen berisi data pribadi dan tanda tangan peserta — simpan dan bagikan sesuai ketentuan instansi. Arsip final (snapshot terkunci) dibuat saat kegiatan difinalisasi."
+              : "Unduh ulang PDF setelah ada perubahan (mis. tanda tangan dihapus) untuk mendapatkan daftar terbaru. Berkas berisi data pribadi dan tanda tangan peserta. Simpan dan bagikan sesuai ketentuan instansi. Arsip final dibuat saat kegiatan difinalisasi."}
+          </p>
         </div>
       ) : null}
     </section>

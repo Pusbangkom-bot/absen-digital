@@ -46,6 +46,8 @@ export default defineConfig({
       APP_BASE_URL: BASE,
       ENABLE_PDF_POC: "1",
       NEXT_TELEMETRY_DISABLED: "1",
+      ...(process.env.NEXT_DIST_DIR ? { NEXT_DIST_DIR: process.env.NEXT_DIST_DIR } : {}),
+      ...(process.env.PDF_ENGINE ? { PDF_ENGINE: process.env.PDF_ENGINE } : {}),
       E2E_ADMIN_USERNAME: process.env.E2E_ADMIN_USERNAME,
       E2E_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
     },

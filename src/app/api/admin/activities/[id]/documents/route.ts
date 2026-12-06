@@ -32,6 +32,10 @@ export function POST(req: Request, ctx: Ctx) {
     const raw = (await req.json().catch(() => null)) as unknown;
     const p = downloadBody.safeParse(raw);
     if (!p.success) throw new AppError("VALIDATION_FAILED");
+    // M9.4: mode browser-print tidak merender PDF server-side di fungsi/server; pencetakan lewat /cetak/dokumen.
+    if (delivery === "browser-print") {
+      throw new AppError("DOCUMENT_UNAVAILABLE", { message: "Lingkungan ini menggunakan pencetakan melalui browser. Buka halaman Cetak / Simpan PDF." });
+    }
     // M9.3C: di cloud PDF dibuat worker; API hanya menerbitkan tiket sekali pakai (tanpa PDF lewat fungsi).
     if (delivery === "worker") return workerTicketResponse({ sid: auth.session.sessionId, act: id, mode: "dynamic", kind: p.data.kind, o: p.data.orientation });
     const out = await generateActivityDocument(id, p.data.kind, p.data.orientation, { sessionId: auth.session.sessionId, requestId: req.headers.get("x-request-id") }, req.signal);

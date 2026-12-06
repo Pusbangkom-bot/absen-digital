@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import { useQueryNavigate } from "../use-query-navigate";
 import type { DocumentCenterItem, DocumentCenterResult } from "@/modules/documents/client";
+import type { PdfEngine } from "@/shared/config/deploy-target";
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { cn } from "@/shared/ui/cn";
 import { EmptyState } from "@/shared/ui/empty-state";
@@ -50,8 +51,8 @@ function DocSummary({ it }: { it: DocumentCenterItem }) {
   );
 }
 
-/** Dokumen & Arsip — pusat unduhan dinamis. Detail & unduh memakai tab Dokumen Workspace (komponen/layanan bersama). */
-export function DocumentCenter({ initial, filters, categories, organizers }: { initial: DocumentCenterResult; filters: Filters; categories: Array<{ code: string; name: string }>; organizers: Option[] }) {
+/** Dokumen & Arsip — pusat dokumen kegiatan belum final. Detail & cetak/unduh memakai tab Dokumen Workspace. */
+export function DocumentCenter({ initial, filters, categories, organizers, pdfEngine = "local" }: { initial: DocumentCenterResult; filters: Filters; categories: Array<{ code: string; name: string }>; organizers: Option[]; pdfEngine?: PdfEngine }) {
   const router = useRouter();
   const pathname = usePathname();
   const [q, setQ] = React.useState(filters.q);
@@ -87,10 +88,14 @@ export function DocumentCenter({ initial, filters, categories, organizers }: { i
             <h1 id="dc-title" className="text-[26px] font-semibold leading-tight tracking-[-0.025em] text-fg sm:text-[28px]">
               Dokumen Kegiatan
             </h1>
-            <p className="text-sm text-fg-muted">Unduh daftar hadir kegiatan berdasarkan data kehadiran terkini.</p>
+            <p className="text-sm text-fg-muted">
+              {pdfEngine === "browser-print"
+                ? "Buka dan cetak / simpan PDF daftar hadir kegiatan yang belum difinalisasi berdasarkan data kehadiran terkini."
+                : "Unduh daftar hadir kegiatan yang belum difinalisasi berdasarkan data kehadiran terkini."}
+            </p>
           </div>
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-glass-line bg-surface/70 px-3 py-1 text-[12px] text-fg-muted">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" /> Data terbaru saat diunduh · Arsip final ada pada tampilan Arsip final
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" /> Data sebelum finalisasi masih dapat berubah · Kegiatan final tersedia pada tab Arsip final
           </span>
         </div>
       </section>
@@ -106,11 +111,10 @@ export function DocumentCenter({ initial, filters, categories, organizers }: { i
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Select aria-label="Filter status kegiatan" value={filters.status} onChange={(e) => navigate({ status: e.target.value })} data-testid="dc-status">
-              <option value="">Semua status</option>
+              <option value="">Semua status aktif</option>
               <option value="BERLANGSUNG">Berlangsung</option>
               <option value="TERJADWAL">Terjadwal</option>
               <option value="SELESAI">Selesai</option>
-              <option value="FINAL">Final</option>
             </Select>
             <Select aria-label="Filter jenis kegiatan" value={filters.kategori} onChange={(e) => navigate({ kategori: e.target.value })}>
               <option value="">Semua jenis kegiatan</option>
@@ -159,7 +163,7 @@ export function DocumentCenter({ initial, filters, categories, organizers }: { i
           <h2 id="dc-list" className="text-[15px] font-semibold text-fg">
             Kegiatan
           </h2>
-          <span className="text-[12.5px] text-fg-muted">Draf tidak ditampilkan</span>
+          <span className="text-[12.5px] text-fg-muted">Draf &amp; kegiatan Final tidak ditampilkan di sini</span>
         </div>
         {data.items.length === 0 ? (
           activeFilters ? (

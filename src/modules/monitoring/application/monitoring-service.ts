@@ -195,7 +195,9 @@ type CenterComputed = Awaited<ReturnType<typeof centerItems>>[number];
 /** Pemuat Monitoring Center (di dalam snapshot): kegiatan + metrik per pasangan, TANPA filter status/halaman. */
 async function centerItems(tx: Tx, now: Date, query: CenterQuery) {
     const today = wibDate(now);
-    const where: Prisma.ActivityWhereInput = { deletedAt: null, status: { in: ["DIPUBLIKASIKAN", "FINAL"] } };
+    // M9.4 (WP-6): Kegiatan FINAL otomatis keluar dari Monitoring aktif (daftar & KPI) dan masuk Arsip Final.
+    // Status FINAL hanya dikembalikan bila diminta eksplisit untuk penelusuran riwayat (dengan smart polling nonaktif).
+    const where: Prisma.ActivityWhereInput = { deletedAt: null, status: query.status === "FINAL" ? "FINAL" : "DIPUBLIKASIKAN" };
     const and: Prisma.ActivityWhereInput[] = [];
     const q = (query.q ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
     if (q) and.push({ OR: [{ name: { contains: q, mode: "insensitive" } }, { organizerName: { contains: q, mode: "insensitive" } }] });
@@ -204,7 +206,6 @@ async function centerItems(tx: Tx, now: Date, query: CenterQuery) {
     if (query.organizerId) and.push({ organizerId: query.organizerId });
     if (query.from && /^\d{4}-\d{2}-\d{2}$/.test(query.from)) and.push({ endDate: { gte: new Date(`${query.from}T00:00:00Z`) } });
     if (query.to && /^\d{4}-\d{2}-\d{2}$/.test(query.to)) and.push({ startDate: { lte: new Date(`${query.to}T00:00:00Z`) } });
-    if (query.status === "FINAL") and.push({ status: "FINAL" });
     if (and.length) where.AND = and;
     const acts = await tx.activity.findMany({
       where,
@@ -294,7 +295,7 @@ function centerResult(computed: readonly CenterComputed[], query: CenterQuery, n
     const anyOpen = filtered.some((c) => c.item.openPairs > 0 || c.item.auxOpen.length > 0);
     return {
       asOf: now.toISOString(),
-      pollMs: pollInterval({ anyOpen, final: false }),
+      pollMs: pollInterval({ anyOpen, final: query.status === "FINAL" }),
       kpi: {
         ongoing: official.filter((c) => c.ongoing).length,
         openPairs: official.reduce((n, c) => n + c.item.openPairs, 0),

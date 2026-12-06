@@ -1,4 +1,4 @@
-import type { DocumentModel, DocumentRow, DocumentSection } from "../domain/model";
+import type { DocumentModel, DocumentRow, DocumentSection, Orientation } from "../domain/model";
 import { KIT_PDF_TYPE } from "@/modules/activities/client";
 
 /**
@@ -43,13 +43,18 @@ const CONTENT_WIDTH_MM = { portrait: 180, landscape: 267 } as const;
 /** OD-09l (default sementara): lebar kop tetap 180 mm, di tengah, untuk kedua orientasi. */
 const KOP_WIDTH_MM = 180;
 
-function css(model: DocumentModel): string {
+/**
+ * Sumber tunggal CSS dokumen resmi (dipakai Chromium server-side & halaman Browser Print M9.4).
+ * Mempertahankan A4 Portrait/Landscape, margin 15 mm, font Arial, kop 180 mm, header tabel berulang,
+ * tanpa nomor halaman, dan pemecahan halaman per bagian tanpa memotong baris.
+ */
+export function documentPrintCss(orientation: Orientation): string {
   return `
-@page { size: A4 ${model.orientation}; margin: 15mm; }
+@page { size: A4 ${orientation}; margin: 15mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #ffffff; color: #000000; }
 body { font-family: Arial, sans-serif; font-size: 12px; line-height: 1.3; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.section { width: ${CONTENT_WIDTH_MM[model.orientation]}mm; }
+.section { width: ${CONTENT_WIDTH_MM[orientation]}mm; }
 .section + .section { break-before: page; page-break-before: always; }
 .kop { display: block; width: ${KOP_WIDTH_MM}mm; height: auto; margin: 0 auto 20px auto; }
 .title { margin: 0 0 15px 0; font-size: 14px; font-weight: bold; text-align: center; text-transform: uppercase; }
@@ -77,6 +82,10 @@ td.kit .ki span { min-width: 0; }
 td.kit .cb { flex: 0 0 auto; margin-top: 2px; }
 .note { margin: 6px 0 0 0; font-size: 10px; }
 `;
+}
+
+function css(model: DocumentModel): string {
+  return documentPrintCss(model.orientation);
 }
 
 /** Referensi sumber daya hanya karakter aman (dibangkitkan server, bukan input pengguna). */

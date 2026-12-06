@@ -3,7 +3,21 @@ export { publicState, publicNames, publicIdentity, type PublicState, type Public
 export { submitAttendance, type SubmitInput, type Receipt, type OtherInput } from "./application/submit-service";
 export { prepareSignature } from "./application/signature-service";
 export { integrityHash, payloadFingerprint } from "./application/integrity";
-export { attendanceCounts, attendanceOverview, listReceipts, verifyIntegrity, signaturesForDocument, SignatureIntegrityError, RECEIPT_PAGE_SIZE, type SessionCount, type ReceiptRow, type OverviewRow } from "./application/admin-service";
+export {
+  attendanceCounts,
+  attendanceOverview,
+  listReceipts,
+  verifyIntegrity,
+  signaturesForDocument,
+  verifyRecordSignaturesForSnapshot,
+  signaturesForArchiveSnapshot,
+  SignatureIntegrityError,
+  RECEIPT_PAGE_SIZE,
+  type SessionCount,
+  type ReceiptRow,
+  type OverviewRow,
+  type VerifiedSignatureRef,
+} from "./application/admin-service";
 export { loadFormByToken, type PublicSession } from "./application/context";
 export { SIGNATURE_LIMITS } from "./domain/signature";
 export { tokenShapeOk } from "./domain/identity";

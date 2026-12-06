@@ -22,6 +22,10 @@ export {
   loadDocumentSnapshot,
   loadDocumentSnapshots,
   renderLoadedSnapshot,
+  buildOperationalDocumentStepwise,
+  SNAPSHOT_PAGE_ROWS,
+  SNAPSHOT_MAP_SLICE,
+  yieldToEventLoop,
   type LoadedSnapshot,
   documentFileName,
   DOCUMENT_KIND_LABEL,
@@ -34,6 +38,34 @@ export {
   type DocumentCenterStatus,
   type GeneratedDocument,
 } from "./application/document-service";
-export { buildOperationalDocument, hariTanggalRentang, DocumentBuildError, type DocumentKind, type DocumentSnapshot } from "./domain/operational";
+export {
+  buildOperationalDocument,
+  hariTanggalRentang,
+  DocumentBuildError,
+  type DocumentKind,
+  type DocumentSnapshot,
+  type DocSession,
+  type DocEntry,
+  type DocAssignment,
+  type DocRecord,
+} from "./domain/operational";
 // M6.1 (RSK-71): pemanasan aset dokumen saat server mulai.
-export { warmDocumentAssets, KOP_BASELINE } from "./infrastructure/assets";
+export { warmDocumentAssets, loadKop, KOP_BASELINE } from "./infrastructure/assets";
+export { documentPrintCss } from "./infrastructure/html-template";
+// M9.4: Browser Print engine (dokumen aktif & cetak ulang arsip snapshot).
+export {
+  loadPrintMeta,
+  loadPrintSections,
+  loadPrintSignatureBatch,
+  PRINT_SIGNATURE_BATCH_MAX,
+  PRINT_RECOMMEND_SECTION_ROWS,
+  PRINT_RECOMMEND_SECTION_SIGS,
+  PRINT_SECTION_CHUNK_ROWS,
+  type PrintSource,
+  type PrintMeta,
+  type PrintSectionSummary,
+  type PrintableRow,
+  type PrintableSection,
+  type PrintSectionsResult,
+  type PrintSignatureItem,
+} from "./application/print-service";

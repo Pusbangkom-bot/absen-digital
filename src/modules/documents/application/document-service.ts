@@ -12,6 +12,7 @@
 import { categoryFilterCodes, categoryLabel, currentKit } from "@/modules/activities";
 import { signaturesForDocument, SignatureIntegrityError } from "@/modules/attendance";
 import { recordAudit } from "@/modules/audit";
+import { pdfEngine, type PdfEngine } from "@/shared/config/deploy-target";
 import { db, Prisma } from "@/shared/db";
 import { AppError } from "@/shared/errors";
 import { logger } from "@/shared/logging/logger";
@@ -76,6 +77,7 @@ export type CatalogItem = {
 
 export type DocumentCatalog = {
   activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; status: ActivityStatus; mode: "SEKALI" | "HARIAN" | null; cleared: boolean };
+  pdfEngine: PdfEngine;
   items: CatalogItem[];
   cancelledSessions: number;
 };
@@ -122,7 +124,7 @@ export async function documentCatalog(activityId: string): Promise<DocumentCatal
         unassignedSessions: kind === "PENGAJAR" ? active.filter((s) => !assigned.has(s.id)).length : 0,
       };
     });
-    return { activity: { id: a.id, name: a.name, kind: a.kind, status: a.status, mode: a.attendanceMode, cleared: !!a.documentsClearedAt }, items: [...items, ...auxItems], cancelledSessions: ses.length - active.length };
+    return { activity: { id: a.id, name: a.name, kind: a.kind, status: a.status, mode: a.attendanceMode, cleared: !!a.documentsClearedAt }, pdfEngine: pdfEngine(), items: [...items, ...auxItems], cancelledSessions: ses.length - active.length };
   });
 }
 
@@ -154,7 +156,12 @@ export const DOCUMENT_CENTER_PAGE_SIZE = 15;
 export async function documentCenter(query: DocumentCenterQuery): Promise<DocumentCenterResult> {
   return readOnly(async (tx, now) => {
     const today = wibDate(now);
-    const and: Prisma.ActivityWhereInput[] = [{ deletedAt: null }, { status: { in: ["DIPUBLIKASIKAN", "FINAL"] } }];
+    // M9.4 (WP-5): Tab Dokumen menampilkan kegiatan yang BELUM difinalisasi & dokumennya belum dibersihkan.
+    // Kegiatan FINAL tampil di Tab Arsip Final (status FINAL tetap didukung bila diminta eksplisit).
+    const and: Prisma.ActivityWhereInput[] =
+      query.status === "FINAL"
+        ? [{ deletedAt: null }, { status: "FINAL" }]
+        : [{ deletedAt: null }, { status: "DIPUBLIKASIKAN" }, { documentsClearedAt: null }];
     const q = (query.q ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
     if (q) and.push({ OR: [{ name: { contains: q, mode: "insensitive" } }, { organizerName: { contains: q, mode: "insensitive" } }] });
     const catCodes = categoryFilterCodes(query.category);

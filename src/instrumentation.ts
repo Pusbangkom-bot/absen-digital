@@ -20,7 +20,7 @@ export async function register(): Promise<void> {
     throw new Error("Pemeriksaan awal gagal — permintaan ditolak (lihat log startup.preflight.failed).");
   }
   logger.info("startup.preflight.ok", { applied: pre.applied, expected: pre.expected, target: deployTarget() });
-  if (pdfEngine() === "local") {
+  if (deployTarget() === "local" && (pdfEngine() === "local" || pdfEngine() === "browser-print")) {
     const { warmDocumentAssets } = await import("@/modules/documents");
     await warmDocumentAssets();
   }

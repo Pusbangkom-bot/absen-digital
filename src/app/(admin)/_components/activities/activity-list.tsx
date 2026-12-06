@@ -102,6 +102,7 @@ export function ActivityList({ data, filters, organizers }: { data: ListData; fi
               <option value="TERJADWAL">Terjadwal</option>
               <option value="BERLANGSUNG">Berlangsung</option>
               <option value="SELESAI">Selesai</option>
+              <option value="FINAL">Final</option>
             </Select>
             <Select aria-label="Filter penyelenggara" value={filters.penyelenggara} onChange={(e) => navigate({ penyelenggara: e.target.value || null })}>
               <option value="">Semua penyelenggara</option>

@@ -8,8 +8,13 @@
  * Pesan galat tidak pernah memuat nilai rahasia.
  */
 export type DeployTarget = "local" | "cloud";
-/** `local` = Chromium in-process (M8); `unavailable` = fitur PDF ditolak jelas (503); `worker` = worker PDF terpisah. */
-export type PdfEngine = "local" | "unavailable" | "worker";
+/**
+ * `local` = Chromium in-process (M8);
+ * `unavailable` = fitur PDF ditolak jelas (503);
+ * `worker` = worker PDF terpisah;
+ * `browser-print` = pencetakan via browser (`window.print()`) + finalisasi berbasis snapshot (M9.4).
+ */
+export type PdfEngine = "local" | "unavailable" | "worker" | "browser-print";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -42,17 +47,22 @@ export function pdfEngine(env: Env = process.env): PdfEngine {
   const v = env.PDF_ENGINE;
   if (t === "local") {
     if (v === undefined || v === "" || v === "local") return "local";
-    if (v === "unavailable") return "unavailable";
+    if (v === "unavailable" || v === "browser-print") return v;
     throw new DeployConfigError(["PDF_ENGINE"]);
   }
   // Cloud: wajib eksplisit; `local` (Chromium di fungsi) dilarang.
-  if (v === "unavailable" || v === "worker") return v;
+  if (v === "unavailable" || v === "worker" || v === "browser-print") return v;
   throw new DeployConfigError(["PDF_ENGINE"]);
 }
 
-/** Runner finalisasi in-process hanya untuk target lokal (dan tidak dimatikan lewat FINALIZATION_RUNNER=0). */
+/** Runner finalisasi in-process hanya untuk target lokal bermesin `local` (dan tidak dimatikan lewat FINALIZATION_RUNNER=0). */
 export function finalizationRunnerEnabled(env: Env = process.env): boolean {
-  return deployTarget(env) === "local" && env.FINALIZATION_RUNNER !== "0";
+  if (deployTarget(env) !== "local" || env.FINALIZATION_RUNNER === "0") return false;
+  try {
+    return pdfEngine(env) === "local";
+  } catch {
+    return false;
+  }
 }
 
 /** Batas unggah Excel (master & jadwal) per target. Kontrak lokal/produksi tetap 5 MB. */

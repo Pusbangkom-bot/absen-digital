@@ -47,6 +47,13 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);
   response.headers.set("X-Request-Id", requestId);
+  // M9.4: halaman cetak dokumen & endpoint admin sensitif wajib no-store agar data/TTD tidak masuk cache browser/CDN.
+  if (request.nextUrl.pathname.startsWith("/cetak") || request.nextUrl.pathname.startsWith("/api/admin/")) {
+    response.headers.set("Cache-Control", "no-store, private");
+    response.headers.set("Pragma", "no-cache");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
   return response;
 }
 

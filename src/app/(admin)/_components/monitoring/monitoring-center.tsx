@@ -175,12 +175,11 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Select aria-label="Filter status kegiatan" value={filters.status} onChange={(e) => navigate({ status: e.target.value })} data-testid="mc-status">
-              <option value="">Semua status</option>
+              <option value="">Semua status aktif</option>
               <option value="AKTIF">Aktif (berlangsung / ada sesi dibuka)</option>
               <option value="BERLANGSUNG">Berlangsung</option>
               <option value="TERJADWAL">Terjadwal</option>
-              <option value="SELESAI">Selesai</option>
-              <option value="FINAL">Final</option>
+              <option value="SELESAI">Selesai (menunggu finalisasi)</option>
             </Select>
             <Select aria-label="Filter jenis kegiatan" value={filters.kategori} onChange={(e) => navigate({ kategori: e.target.value })}>
               <option value="">Semua jenis kegiatan</option>
@@ -230,7 +229,7 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
           <h2 id="mc-list" className="text-[15px] font-semibold text-fg">
             Kegiatan
           </h2>
-          <span className="text-[12.5px] text-fg-muted">Sesi yang sedang dibuka ditampilkan lebih dulu</span>
+          <span className="text-[12.5px] text-fg-muted">Sesi yang sedang dibuka ditampilkan lebih dulu · Kegiatan Final otomatis pindah ke Arsip Final</span>
         </div>
         {data.items.length === 0 ? (
           activeFilters ? (

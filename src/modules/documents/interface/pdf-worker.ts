@@ -6,13 +6,14 @@ import { logger } from "@/shared/logging/logger";
 import { issueTicket, type TicketInput } from "@/shared/security/download-ticket";
 
 /**
- * M9.3C — jembatan API Netlify → worker PDF (Cloud Run). Dipanggil SETELAH otorisasi admin (+CSRF untuk mutasi).
+ * M9.3C / M9.4 — jembatan kebijakan mesin PDF. Dipanggil SETELAH otorisasi admin (+CSRF untuk mutasi).
  * - `local`: render in-process seperti M8 (pemanggil melanjutkan jalur lama).
  * - `worker`: terbitkan tiket sekali pakai (≤60 s) → klien mengirim tiket di BADAN POST ke worker; tidak ada PDF yang
  *   melewati fungsi Netlify (batas respons 6/20 MB).
+ * - `browser-print`: pencetakan dokumen lewat browser (`window.print()`) dan finalisasi berbasis snapshot (M9.4).
  * - `unavailable`: 503 jelas.
  */
-export function pdfDelivery(): "local" | "worker" {
+export function pdfDelivery(): "local" | "worker" | "browser-print" {
   const e = pdfEngine();
   if (e === "unavailable") throw new AppError("PDF_ENGINE_UNAVAILABLE");
   return e;

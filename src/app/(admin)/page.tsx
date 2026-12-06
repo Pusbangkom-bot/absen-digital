@@ -8,6 +8,7 @@ import { masterOverview } from "@/modules/master-data";
 import { Badge } from "@/shared/ui/badge";
 import { buttonVariants } from "@/shared/ui/button";
 import { serverEnv } from "@/shared/config/env";
+import { pdfEngine } from "@/shared/config/deploy-target";
 import { hariTanggalIndonesia } from "@/shared/time";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Eyebrow } from "@/shared/ui/card";
 import { cn } from "@/shared/ui/cn";
@@ -76,6 +77,7 @@ function ActivityRow({ a, showProgress }: { a: CenterItem; showProgress: boolean
 export default async function DashboardPage() {
   await requireAdminPage();
   const pocEnabled = serverEnv().ENABLE_PDF_POC === "1";
+  const isBrowserPrint = pdfEngine() === "browser-print";
   const [d, master] = await Promise.all([dashboardOverview(), masterOverview()]);
   const kpis = [
     { label: "Kegiatan hari ini", value: d.kpi.today, unit: "kegiatan", hint: "Kegiatan terpublikasi yang berlangsung hari ini", href: "/kegiatan?status=BERLANGSUNG", icon: CalendarClock, testId: "kpi-today" },
@@ -86,7 +88,7 @@ export default async function DashboardPage() {
   const quick = [
     { label: "Buat Kegiatan", desc: "Pelatihan atau kegiatan lain", href: "/kegiatan/baru", icon: CalendarPlus },
     { label: "Monitoring Kehadiran", desc: "Siapa yang sudah dan belum mengisi", href: "/monitoring", icon: Activity },
-    { label: "Pusat Dokumen", desc: "Unduh daftar hadir PDF", href: "/dokumen", icon: FileText },
+    { label: "Pusat Dokumen", desc: isBrowserPrint ? "Cetak / simpan PDF daftar hadir" : "Unduh daftar hadir PDF", href: "/dokumen", icon: FileText },
     { label: "Arsip Final", desc: `${nf.format(d.finals)} kegiatan final`, href: "/dokumen?tampil=arsip", icon: Archive },
     { label: "Database Pegawai", desc: `${nf.format(master.internal.active)} pegawai aktif`, href: "/pegawai", icon: Users },
     { label: "Draf Kegiatan", desc: `${nf.format(d.drafts)} draf belum dipublikasikan`, href: "/kegiatan?status=DRAF", icon: ClipboardCheck },

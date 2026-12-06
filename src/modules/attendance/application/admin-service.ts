@@ -210,3 +210,80 @@ export async function signaturesForDocument(activityId: string, recordIds: strin
   if (missing > 0 || mismatched > 0) throw new SignatureIntegrityError(missing, mismatched);
   return out;
 }
+
+export type VerifiedSignatureRef = { signatureId: string; signatureSha256: string; integritySha256: string };
+
+/**
+ * M9.4 — Verifikasi integritas seluruh tanda tangan catatan AKTIF untuk finalisasi berbasis snapshot.
+ * Memproses per batch (tanpa menahan seluruh buffer PNG di memori) sehingga aman hingga 3.174 × 30 catatan.
+ */
+export async function verifyRecordSignaturesForSnapshot(
+  activityId: string,
+  recordIds: string[],
+  tx?: RecordReader,
+): Promise<Map<string, VerifiedSignatureRef>> {
+  const client: RecordReader = tx ?? db();
+  const ids = [...new Set(recordIds)];
+  const out = new Map<string, VerifiedSignatureRef>();
+  let mismatched = 0;
+  for (let i = 0; i < ids.length; i += SIGNATURE_BATCH) {
+    const chunk = ids.slice(i, i + SIGNATURE_BATCH);
+    const rows = await client.attendanceRecord.findMany({
+      where: { activityId, id: { in: chunk }, status: "ACTIVE" },
+      include: { signature: { select: { id: true, sha256: true, png: true } }, ...KIT_SELECT },
+    });
+    let k = 0;
+    for (const r of rows) {
+      if (++k % SIGNATURE_VERIFY_SLICE === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const png = pngView(r.signature.png);
+      const pngSha = createHash("sha256").update(png).digest("hex");
+      if (pngSha !== r.signature.sha256 || !recordIntact(r, r.signature.sha256) || !png.subarray(0, 8).equals(PNG_SIGNATURE)) {
+        mismatched++;
+        continue;
+      }
+      out.set(r.id, { signatureId: r.signature.id, signatureSha256: r.signature.sha256, integritySha256: r.integritySha256 });
+    }
+  }
+  const missing = ids.length - out.size - mismatched;
+  if (missing > 0 || mismatched > 0) throw new SignatureIntegrityError(missing, mismatched);
+  return out;
+}
+
+/**
+ * M9.4 — Memuat byte PNG tanda tangan untuk cetak ulang ARSIP SNAPSHOT final.
+ * Berbeda dari `signaturesForDocument`: tidak menyaring `status = 'ACTIVE'` karena catatan yang aktif pada
+ * versi arsip v1 bisa saja dibatalkan (VOIDED) setelah kegiatan dibuka kembali; bukti asli di `attendance_record`
+ * dan `attendance_signature` bersifat append-only/immutable sehingga versi arsip lama tetap utuh.
+ * Pemanggil WAJIB memastikan `recordIds` berasal dari snapshot arsip yang manifest-nya telah terverifikasi.
+ */
+export async function signaturesForArchiveSnapshot(
+  activityId: string,
+  recordIds: string[],
+  tx?: RecordReader,
+): Promise<Map<string, { png: Buffer; signatureId: string; signatureSha256: string; integritySha256: string }>> {
+  const client: RecordReader = tx ?? db();
+  const ids = [...new Set(recordIds)];
+  const out = new Map<string, { png: Buffer; signatureId: string; signatureSha256: string; integritySha256: string }>();
+  let mismatched = 0;
+  for (let i = 0; i < ids.length; i += SIGNATURE_BATCH) {
+    const chunk = ids.slice(i, i + SIGNATURE_BATCH);
+    const rows = await client.attendanceRecord.findMany({
+      where: { activityId, id: { in: chunk } },
+      include: { signature: { select: { id: true, sha256: true, png: true } }, ...KIT_SELECT },
+    });
+    let k = 0;
+    for (const r of rows) {
+      if (++k % SIGNATURE_VERIFY_SLICE === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const png = pngView(r.signature.png);
+      const pngSha = createHash("sha256").update(png).digest("hex");
+      if (pngSha !== r.signature.sha256 || !recordIntact(r, r.signature.sha256) || !png.subarray(0, 8).equals(PNG_SIGNATURE)) {
+        mismatched++;
+        continue;
+      }
+      out.set(r.id, { png, signatureId: r.signature.id, signatureSha256: r.signature.sha256, integritySha256: r.integritySha256 });
+    }
+  }
+  const missing = ids.length - out.size - mismatched;
+  if (missing > 0 || mismatched > 0) throw new SignatureIntegrityError(missing, mismatched);
+  return out;
+}

@@ -1,11 +1,12 @@
 "use client";
 
-import { Archive, ChevronLeft, ChevronRight, Download, SearchX } from "lucide-react";
+import { Archive, ChevronLeft, ChevronRight, Download, Printer, SearchX } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import type { ArchiveCenterResult } from "@/modules/archive";
+import type { PdfEngine } from "@/shared/config/deploy-target";
 import { Badge } from "@/shared/ui/badge";
-import { Button } from "@/shared/ui/button";
+import { Button, buttonVariants } from "@/shared/ui/button";
 import { cn } from "@/shared/ui/cn";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Input } from "@/shared/ui/field";
@@ -22,7 +23,7 @@ const WIB = 7 * 3600_000;
 const tanggalWib = (iso: string) => tanggal(new Date(new Date(iso).getTime() + WIB).toISOString().slice(0, 10));
 const size = (b: number) => (b >= 1048576 ? `${(b / 1048576).toLocaleString("id-ID", { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-/** Penanda tampilan Pusat Dokumen: dokumen kegiatan (dinamis) vs arsip final. */
+/** Penanda tampilan Pusat Dokumen: dokumen kegiatan (belum final) vs arsip final. */
 export function DocumentViewSwitch({ view }: { view: "dokumen" | "arsip" }) {
   const item = (v: "dokumen" | "arsip", label: string) => (
     <Link
@@ -42,8 +43,8 @@ export function DocumentViewSwitch({ view }: { view: "dokumen" | "arsip" }) {
   );
 }
 
-/** M7 — Pusat Arsip: daftar arsip final (metadata saja; byte diambil hanya saat Unduh). */
-export function ArchiveCenter({ data, filters }: { data: ArchiveCenterResult; filters: Filters }) {
+/** M7 / M9.4 — Pusat Arsip: daftar arsip final snapshot & arsip binary PDF legacy (metadata saja). */
+export function ArchiveCenter({ data, filters, pdfEngine = "local" }: { data: ArchiveCenterResult; filters: Filters; pdfEngine?: PdfEngine }) {
   const { navigate, pending } = useQueryNavigate();
   const { csrfToken } = useAdmin();
   const [q, setQ] = React.useState(filters.q);
@@ -54,6 +55,8 @@ export function ArchiveCenter({ data, filters }: { data: ArchiveCenterResult; fi
     const t = window.setTimeout(() => navigate({ q: q.trim() }), 350);
     return () => window.clearTimeout(t);
   }, [q, filters.q, navigate]);
+
+  const hasSnapshot = data.items.some((i) => i.archiveMode === "snapshot");
 
   async function download(activityId: string, archiveId: string) {
     if (busy) return;
@@ -106,7 +109,7 @@ export function ArchiveCenter({ data, filters }: { data: ArchiveCenterResult; fi
           </Select>
         </div>
         <span className="text-[12.5px] text-fg-muted" aria-live="polite" data-testid="archive-count">
-          {pending ? "Memuat…" : `${nf.format(data.total)} berkas arsip`}
+          {pending ? "Memuat…" : `${nf.format(data.total)} ${hasSnapshot || pdfEngine === "browser-print" ? "dokumen arsip" : "berkas arsip"}`}
         </span>
       </section>
       {error ? <Notice tone="danger">{error}</Notice> : null}
@@ -117,33 +120,66 @@ export function ArchiveCenter({ data, filters }: { data: ArchiveCenterResult; fi
           </div>
         ) : (
           <ul className="divide-y divide-glass-line">
-            {data.items.map((it) => (
-              <li key={it.archiveId} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5" data-testid="archive-row">
-                <div className="min-w-0">
-                  {it.activityDeleted ? (
-                    <span className="font-semibold text-fg [overflow-wrap:anywhere]">{it.activityName}</span>
-                  ) : (
-                    <Link prefetch={false} href={`/kegiatan/${it.activityId}?tab=dokumen`} className="font-semibold text-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
-                      {it.activityName}
-                    </Link>
-                  )}
-                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-fg-muted">
-                    <Badge tone={STATE[it.state][1]}>
-                      Versi {it.versionNo} · {STATE[it.state][0]}
-                    </Badge>
+            {data.items.map((it) => {
+              const isSnap = it.archiveMode === "snapshot";
+              const snapOrientation = it.orientation ?? "portrait";
+              const snapHref = `/cetak/dokumen?sumber=arsip&kegiatan=${it.activityId}&versi=${it.versionId}&jenis=${it.kind}&orientasi=${snapOrientation}&kembali=${encodeURIComponent("/dokumen?tampil=arsip")}`;
+              return (
+                <li key={it.key} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5" data-testid="archive-row">
+                  <div className="min-w-0">
                     {it.activityDeleted ? (
-                      <Badge tone="neutral" data-testid="archive-deleted">
-                        Kegiatan telah dihapus
+                      <span className="font-semibold text-fg [overflow-wrap:anywhere]">{it.activityName}</span>
+                    ) : (
+                      <Link prefetch={false} href={`/kegiatan/${it.activityId}?tab=dokumen`} className="font-semibold text-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
+                        {it.activityName}
+                      </Link>
+                    )}
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-fg-muted">
+                      <Badge tone={STATE[it.state][1]}>
+                        Versi {it.versionNo} · {STATE[it.state][0]}
                       </Badge>
+                      {isSnap ? (
+                        <Badge tone="info">Arsip Snapshot</Badge>
+                      ) : hasSnapshot || pdfEngine === "browser-print" ? (
+                        <Badge tone="neutral">Arsip PDF Legacy</Badge>
+                      ) : null}
+                      {it.activityDeleted ? (
+                        <Badge tone="neutral" data-testid="archive-deleted">
+                          Kegiatan telah dihapus
+                        </Badge>
+                      ) : null}
+                      {isSnap ? (
+                        <>
+                          {KIND[it.kind] ?? it.kind} · {nf.format(it.sectionCount ?? 0)} bagian · {nf.format(it.rowCount ?? 0)} baris · {nf.format(it.signatureCount ?? 0)} TTD · {tanggalWib(it.finalizedAt)}
+                        </>
+                      ) : (
+                        <>
+                          {KIND[it.kind] ?? it.kind} · A4 {it.orientation === "portrait" ? "Portrait" : "Landscape"} · {nf.format(it.pageCount ?? 0)} hal · {size(it.byteSize ?? 0)} · {tanggalWib(it.finalizedAt)}
+                        </>
+                      )}
+                    </p>
+                    {isSnap && it.summary ? (
+                      <p className="mt-0.5 text-[12px] text-fg-muted">
+                        Ringkasan: {nf.format(it.summary.participants)} peserta{it.summary.teachers ? ` · ${nf.format(it.summary.teachers)} pengajar` : ""} · {nf.format(it.summary.sessions)} sesi · {nf.format(it.summary.activeRecords)} kehadiran aktif
+                      </p>
                     ) : null}
-                    {KIND[it.kind] ?? it.kind} · A4 {it.orientation === "portrait" ? "Portrait" : "Landscape"} · {nf.format(it.pageCount)} hal · {size(it.byteSize)} · {tanggalWib(it.finalizedAt)}
-                  </p>
-                </div>
-                <Button type="button" size="sm" variant={it.state === "BERLAKU" ? "primary" : "secondary"} className="shrink-0" onClick={() => void download(it.activityId, it.archiveId)} loading={busy === it.archiveId} loadingLabel="Mengunduh…">
-                  <Download aria-hidden="true" /> Unduh Arsip
-                </Button>
-              </li>
-            ))}
+                  </div>
+                  {isSnap ? (
+                    <Link
+                      href={snapHref}
+                      className={cn(buttonVariants({ size: "sm", variant: it.state === "BERLAKU" ? "primary" : "secondary" }), "shrink-0")}
+                      data-testid="archive-center-print"
+                    >
+                      <Printer aria-hidden="true" /> Cetak / Simpan PDF
+                    </Link>
+                  ) : it.archiveId ? (
+                    <Button type="button" size="sm" variant={it.state === "BERLAKU" ? "primary" : "secondary"} className="shrink-0" onClick={() => void download(it.activityId, it.archiveId!)} loading={busy === it.archiveId} loadingLabel="Mengunduh…">
+                      <Download aria-hidden="true" /> Unduh Arsip
+                    </Button>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
         {data.pageCount > 1 ? (
@@ -162,6 +198,11 @@ export function ArchiveCenter({ data, filters }: { data: ArchiveCenterResult; fi
           </div>
         ) : null}
       </section>
+      {hasSnapshot || pdfEngine === "browser-print" ? (
+        <p className="text-[12px] text-fg-muted">
+          Arsip snapshot menyimpan data kegiatan final yang immutable dan dapat dicetak ulang dalam A4 Portrait maupun Landscape. Pilih <strong>Save as PDF / Simpan sebagai PDF</strong> pada dialog cetak browser untuk menyimpan berkas PDF pada perangkat Anda.
+        </p>
+      ) : null}
     </div>
   );
 }
