@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiHandler, requireAdminApi } from "@/modules/auth/interface/server";
-import { abandonImport, commitImport, confirmNewUnits, getImportPreview, resolveIdenticalMatches, resolveImportRow } from "@/modules/master-data";
+import { abandonImport, commitImportIdempotent, confirmNewUnits, getImportPreview, resolveIdenticalMatches, resolveImportRow } from "@/modules/master-data";
 import { actorOf, parseJson, routeId } from "@/modules/master-data/interface/http";
 import { AppError } from "@/shared/errors";
 
@@ -46,8 +46,10 @@ export function POST(req: Request, ctx: Ctx) {
       case "confirmUnits":
         await confirmNewUnits(id, body.confirmed, actor);
         return NextResponse.json({ ok: true });
-      case "commit":
-        return NextResponse.json({ summary: await commitImport(id, actor) });
+      case "commit": {
+        const { summary, replayed } = await commitImportIdempotent(id, actor);
+        return NextResponse.json(replayed ? { summary, replayed: true } : { summary });
+      }
       case "abandon":
         await abandonImport(id, actor);
         return NextResponse.json({ ok: true });

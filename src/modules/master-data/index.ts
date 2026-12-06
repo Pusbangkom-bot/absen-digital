@@ -45,6 +45,7 @@ export {
   confirmNewUnits,
   abandonImport,
   commitImport,
+  commitImportIdempotent,
   purgeExpiredImports,
   IMPORT_LIMITS,
   type PreviewResponse,
