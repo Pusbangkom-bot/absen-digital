@@ -6,6 +6,8 @@
  *   … roles   --konfirmasi=<database>@<host> --keluaran=<berkas-privat>   (role runtime least-privilege, sandi acak)
  *   … seed    --konfirmasi=<database>@<host> --keluaran=<berkas-privat>   (data 100% sintetis; hanya DB kosong)
  *   … verify-runtime   (dengan --env-file=<runtime-role.env> tambahan; uji hak efektif absen_runtime, selalu ROLLBACK)
+ *   … admin-password --konfirmasi=<database>@<host>   (M9.3B: username/password admin staging lewat skrip interaktif
+ *                      yang sama dengan lokal `npm run admin:password`; input tersembunyi, Argon2id, sesi lama dicabut)
  *
  * Berkas env privat (DI LUAR repo) wajib memuat:
  *   CLOUD_DB_TARGET=staging           (satu-satunya target yang diizinkan tooling ini)
@@ -19,7 +21,7 @@
  * (selalu `false`), bukan koneksi klien→proxy. Koneksi migrasi Prisma dipaksa `sslaccept=strict` (verifikasi sertifikat).
  * Tidak ada nilai rahasia yang dicetak.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -124,6 +126,19 @@ export function prismaMigrationUrl(t: Pick<CloudTarget, "host" | "port" | "datab
   u.password = encodeURIComponent(t.password);
   u.pathname = `/${encodeURIComponent(t.database)}`;
   u.search = "sslmode=require&sslaccept=strict";
+  return u.toString();
+}
+
+/**
+ * URL node-postgres/PrismaPg untuk modul aplikasi yang dijalankan tooling terhadap target terverifikasi (M9.3B).
+ * `sslmode=verify-full` eksplisit (CA + hostname); parameter lain (mis. `uselibpqcompat`) tidak pernah ikut.
+ */
+export function verifiedAppUrl(t: Pick<CloudTarget, "host" | "port" | "database" | "role" | "password">): string {
+  const u = new URL(`postgresql://${t.host}:${t.port}/`);
+  u.username = encodeURIComponent(t.role);
+  u.password = encodeURIComponent(t.password);
+  u.pathname = `/${encodeURIComponent(t.database)}`;
+  u.search = "sslmode=verify-full";
   return u.toString();
 }
 
@@ -290,7 +305,22 @@ async function main(argv: readonly string[]): Promise<void> {
     }
     return;
   }
-  fail("perintah: status | migrate | roles | seed | verify-runtime");
+  if (cmd === "admin-password") {
+    // Mekanisme yang SAMA dengan lokal (scripts/set-admin-password.ts → setAdminCredentials): wajib TTY, password
+    // tersembunyi & dikonfirmasi, hash Argon2id standar aplikasi, seluruh sesi lama dicabut, audit tercatat.
+    // Bedanya hanya target: DATABASE_URL anak proses = DB staging yang SUDAH diverifikasi (bukan `.env` lokal).
+    const c = await connect(t, true);
+    const applied = await appliedMigrations(c);
+    await c.end();
+    if (applied.length !== migrationDirs().length) fail("skema belum lengkap — jalankan migrate dahulu.");
+    const keep = ["PATH", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOME"] as const;
+    const env: Record<string, string> = { DATABASE_URL: verifiedAppUrl(t) };
+    for (const k of keep) if (process.env[k]) env[k] = process.env[k]!;
+    const r = spawnSync(process.execPath, ["--import", "tsx", path.join(ROOT, "scripts", "set-admin-password.ts")], { cwd: ROOT, env: env as unknown as NodeJS.ProcessEnv, stdio: "inherit", shell: false });
+    if (r.status !== 0) fail(`penggantian kredensial tidak selesai (kode keluar ${r.status ?? "?"}); tidak ada perubahan bila skrip berhenti sebelum konfirmasi.`);
+    return;
+  }
+  fail("perintah: status | migrate | roles | seed | verify-runtime | admin-password");
 }
 
 if (process.argv[1] && /cloud-db\.ts$/.test(process.argv[1])) {

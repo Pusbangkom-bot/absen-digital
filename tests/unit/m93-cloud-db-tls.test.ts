@@ -33,7 +33,7 @@ vi.mock("pg", () => ({
   },
 }));
 
-import { assertClientTls, cloudTlsOptions, connect, prismaMigrationUrl, resolveCloudTarget } from "../../scripts/cloud/cloud-db";
+import { assertClientTls, cloudTlsOptions, connect, prismaMigrationUrl, resolveCloudTarget, verifiedAppUrl } from "../../scripts/cloud/cloud-db";
 import { cloudConfigProblems } from "@/shared/config/deploy-target";
 
 const H = "ep-quiet-sun-123456.c-1.us-east-2.aws.neon.tech";
@@ -148,6 +148,23 @@ describe("prismaMigrationUrl — koneksi migrasi Prisma", () => {
     expect(decodeURIComponent(u.username)).toBe("neondb_owner");
     expect(decodeURIComponent(u.pathname.slice(1))).toBe("absen_staging");
     expect(u.hostname).toBe(H);
+  });
+});
+
+describe("verifiedAppUrl — M9.3B admin-password (modul aplikasi → staging terverifikasi)", () => {
+  it("sslmode=verify-full saja; node-postgres memverifikasi CA & hostname", async () => {
+    const { parse } = await import("pg-connection-string");
+    const t = { ...target, password: "p@ss:w/rd#?&=%" };
+    const url = verifiedAppUrl(t);
+    const u = new URL(url);
+    expect([...u.searchParams.entries()]).toEqual([["sslmode", "verify-full"]]);
+    const cfg = parse(url);
+    expect(cfg.host).toBe(H);
+    expect(cfg.database).toBe("absen_staging");
+    expect(cfg.user).toBe("neondb_owner");
+    expect(cfg.password).toBe(t.password);
+    expect(cfg.ssl).toBeTypeOf("object");
+    expect((cfg.ssl as { rejectUnauthorized?: boolean }).rejectUnauthorized).not.toBe(false);
   });
 });
 
