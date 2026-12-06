@@ -7,6 +7,7 @@
  *   … harden-roles --konfirmasi=<database>@<host>                         (perketat privilege absen_runtime existing TANPA rotasi sandi/file)
  *   … seed         --konfirmasi=<database>@<host> --keluaran=<berkas>     (data 100% sintetis; hanya DB kosong)
  *   … seed --lanjutkan --konfirmasi=<database>@<host> [--keluaran=<file>] (recovery idempoten; pertahankan fixture lengkap & admin existing)
+ *   … repair-seed-fixture --konfirmasi=<database>@<host> --id-kegiatan=<uuid> (repair terarah fixture parsial #8 setelah verifikasi fingerprint penuh)
  *   … verify-runtime --konfirmasi=<database>@<host>                       (dengan --env-file=<runtime-role.env>; cek effective table/column privs + ROLLBACK)
  *   … admin-password --konfirmasi=<database>@<host>                       (M9.3B: username/password admin staging lewat skrip interaktif
  *                    yang sama dengan lokal `npm run admin:password`; input tersembunyi, Argon2id, sesi lama dicabut)
@@ -428,6 +429,15 @@ function argValue(argv: readonly string[], key: string): string | null {
   return a ? a.slice(key.length + 3) : null;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Memvalidasi argumen wajib `--id-kegiatan=<uuid>` untuk targeted fixture repair. Ekspor untuk uji unit. */
+export function parseActivityIdArg(argv: readonly string[]): string {
+  const id = argValue(argv, "id-kegiatan");
+  if (!id || !UUID_RE.test(id)) return fail("--id-kegiatan=<uuid> wajib dan harus berupa UUID eksak.");
+  return id;
+}
+
 function privateOut(argv: readonly string[]): string {
   const out = argValue(argv, "keluaran");
   if (!out) fail("--keluaran=<berkas privat> wajib (di luar repo).");
@@ -563,6 +573,38 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "repair-seed-fixture") {
+    // Targeted partial fixture repair khusus fixture kedelapan (`Pelatihan Uji Jadwal Seminar Kit (Sintetis)`).
+    // Fail-closed: wajib TLS terverifikasi, --konfirmasi=<database>@<host>, --id-kegiatan=<uuid>, skema lengkap,
+    // dan verifikasi fingerprint penuh sebelum mutasi melalui application services existing.
+    const activityId = parseActivityIdArg(argv);
+    const c = await connect(t, true);
+    let appliedCount = 0;
+    try {
+      appliedCount = (await appliedMigrations(c)).length;
+    } finally {
+      await c.end();
+    }
+    if (appliedCount !== migrationDirs().length) fail("skema belum lengkap — jalankan migrate dahulu.");
+    process.env.DATABASE_URL = verifiedAppUrl(t);
+    process.env.ABSEN_DEPLOY_TARGET = "local";
+    const { repairPartialKitCaseFixture } = await import("../lib/synthetic-seed");
+    const res = await repairPartialKitCaseFixture({
+      activityId,
+      onProgress: (msg) => console.warn(msg),
+    });
+    if (res.alreadyComplete) {
+      console.warn(`✔ Fixture "${res.activityName}" (${res.activityId}) sudah lengkap — tidak ada perubahan.`);
+    } else {
+      console.warn(
+        `✔ Targeted repair selesai untuk "${res.activityName}" (${res.activityId}): ` +
+          `${res.appliedSteps.length} langkah diterapkan (${res.appliedSteps.join(", ")}), ` +
+          `Seminar Kit v${res.kitVersionNo}, jendela CHECKIN ${res.checkinWindow.startDate} ${res.checkinWindow.startTime}–${res.checkinWindow.endDate} ${res.checkinWindow.endTime}.`,
+      );
+    }
+    return;
+  }
+
   if (cmd === "verify-runtime") {
     const pwd = process.env.ABSEN_RUNTIME_PASSWORD ?? "";
     if (pwd.length < 16) fail("ABSEN_RUNTIME_PASSWORD tidak ada — sertakan --env-file=<runtime-role.env>.");
@@ -600,7 +642,7 @@ async function main(argv: readonly string[]): Promise<void> {
     if (r.status !== 0) fail(`penggantian kredensial tidak selesai (kode keluar ${r.status ?? "?"}); tidak ada perubahan bila skrip berhenti sebelum konfirmasi.`);
     return;
   }
-  fail("perintah: status | migrate | roles | harden-roles | seed [--lanjutkan] | verify-runtime | admin-password");
+  fail("perintah: status | migrate | roles | harden-roles | seed [--lanjutkan] | repair-seed-fixture | verify-runtime | admin-password");
 }
 
 if (process.argv[1] && /cloud-db\.ts$/.test(process.argv[1])) {

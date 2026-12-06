@@ -16,6 +16,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
+import { addDays, dateOnly, dayDiff } from "../../src/modules/activities/domain/time";
 
 export interface PopulateOptions {
   withFinalization: boolean;
@@ -200,6 +201,292 @@ export const SYNTHETIC_FIXTURES: readonly FixtureSpec[] = [
 ] as const;
 
 export class SeedRecoveryError extends Error {}
+
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const KIT_CASE_FIXTURE_NAME = "Pelatihan Uji Jadwal Seminar Kit (Sintetis)";
+export const KIT_CASE_CHECKIN_LOCATION = "Wisma Sintetis Blok B";
+export const KIT_CASE_EXPECTED_KIT_VERSIONS: readonly (readonly string[])[] = [
+  ["Tas pelatihan"],
+  ["Tas pelatihan", "Modul cetak"],
+  ["Tas pelatihan", "Modul cetak", "Alat tulis"],
+] as const;
+
+export type KitCaseRepairStep =
+  | "enable_seminar_kit"
+  | "kit_v1"
+  | "kit_v2"
+  | "kit_v3"
+  | "enable_checkin"
+  | "checkin_location"
+  | "checkin_window";
+
+export interface KitCaseFingerprintSnapshot {
+  id: string;
+  name: string;
+  kind: string;
+  categoryCode: string;
+  status: string;
+  deletedAt: Date | null;
+  location: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  totalAttendanceCount: number;
+  learningSessions: Array<{
+    status: string;
+    title: string | null;
+    localDate: string | null;
+    startTime: string;
+    endTime: string;
+    teacherNames: string[];
+  }>;
+  roster: Array<{
+    status: string;
+    formType: string;
+    origin: string;
+    personKind: string;
+    snapName: string;
+    snapNip: string | null;
+    snapUnitName: string;
+  }>;
+  forms: Array<{
+    formType: string;
+    enabled: boolean;
+    location: string | null;
+    auxWindows: Array<{
+      status: string;
+      localDate: string | null;
+      endLocalDate: string | null;
+      startTime: string;
+      endTime: string;
+    }>;
+    kitVersions: Array<{
+      versionNo: number;
+      items: Array<{ position: number; itemId: string; label: string }>;
+    }>;
+  }>;
+}
+
+export interface KitCaseFingerprintEvaluation {
+  eligible: boolean;
+  alreadyComplete: boolean;
+  issues: string[];
+  missingSteps: KitCaseRepairStep[];
+  expectedCheckinWindow: { startDate: string; startTime: string; endDate: string; endTime: string } | null;
+}
+
+const EXPECTED_KIT_CASE_PARTICIPANTS = Array.from({ length: 6 }, (_, i) => `Peserta Sintetis ${String(i + 1).padStart(2, "0")}`);
+const EXPECTED_KIT_CASE_TEACHERS = ["Pengajar Sintetis 01"];
+const ALLOWED_KIT_CASE_FORM_TYPES = new Set(["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"]);
+
+/**
+ * Verifikasi fingerprint eksak fixture kedelapan (`kitCase`) secara murni & fail-closed.
+ * Tidak hanya mengandalkan ID atau nama: memverifikasi status, tanggal, sesi pembelajaran, guru, roster lengkap,
+ * nol catatan kehadiran, form utama, serta memastikan status form pendukung saat ini adalah prefix sah dari
+ * urutan pembuatan `populateSynthetic()` (belum mulai, berhenti di tengah langkah, atau sudah selesai penuh).
+ */
+export function evaluateKitCaseFingerprint(
+  snapshot: KitCaseFingerprintSnapshot,
+  expectedActivityId: string,
+): KitCaseFingerprintEvaluation {
+  const issues: string[] = [];
+
+  if (snapshot.id !== expectedActivityId) {
+    issues.push(`id kegiatan=${snapshot.id} tidak cocok dengan target --id-kegiatan=${expectedActivityId}`);
+  }
+  if (snapshot.name !== KIT_CASE_FIXTURE_NAME) {
+    issues.push(`nama kegiatan="${snapshot.name}" (diharapkan "${KIT_CASE_FIXTURE_NAME}")`);
+  }
+  if (snapshot.deletedAt !== null) {
+    issues.push("kegiatan sudah dihapus secara logis (deletedAt != null)");
+  }
+  if (snapshot.kind !== "PELATIHAN") {
+    issues.push(`kind=${snapshot.kind} (diharapkan PELATIHAN)`);
+  }
+  if (snapshot.categoryCode !== "PELATIHAN") {
+    issues.push(`category=${snapshot.categoryCode} (diharapkan PELATIHAN)`);
+  }
+  if (snapshot.status !== "DIPUBLIKASIKAN") {
+    issues.push(`status=${snapshot.status} (diharapkan DIPUBLIKASIKAN)`);
+  }
+  if (snapshot.location !== "Ruang Sintetis") {
+    issues.push(`location=${snapshot.location ?? "null"} (diharapkan "Ruang Sintetis")`);
+  }
+  if (!snapshot.startDate || !snapshot.endDate || dayDiff(snapshot.startDate, snapshot.endDate) !== 1) {
+    issues.push(`rentang tanggal=${snapshot.startDate ?? "null"}..${snapshot.endDate ?? "null"} (diharapkan 2 hari berturut-turut)`);
+  }
+  if (snapshot.totalAttendanceCount !== 0) {
+    issues.push(`attendance=${snapshot.totalAttendanceCount} (diharapkan 0 catatan kehadiran aktif maupun dibatalkan)`);
+  }
+
+  // Sesi pembelajaran: tepat 1 sesi aktif "Materi Pembuka" 08:00–12:00 pada startDate, 0 sesi batal, 1 pengajar
+  const activeLearning = snapshot.learningSessions.filter((s) => s.status === "ACTIVE");
+  const nonActiveLearning = snapshot.learningSessions.filter((s) => s.status !== "ACTIVE");
+  if (nonActiveLearning.length > 0 || activeLearning.length !== 1) {
+    issues.push(`sesi pembelajaran aktif=${activeLearning.length}, non-aktif=${nonActiveLearning.length} (diharapkan 1 aktif, 0 non-aktif)`);
+  } else {
+    const s = activeLearning[0]!;
+    if (s.title !== "Materi Pembuka") issues.push(`judul sesi="${s.title ?? "null"}" (diharapkan "Materi Pembuka")`);
+    if (s.startTime !== "08:00" || s.endTime !== "12:00") issues.push(`jam sesi=${s.startTime}-${s.endTime} (diharapkan 08:00-12:00)`);
+    if (snapshot.startDate && s.localDate !== snapshot.startDate) {
+      issues.push(`tanggal sesi=${s.localDate ?? "null"} (diharapkan ${snapshot.startDate})`);
+    }
+    if (JSON.stringify(sorted(s.teacherNames)) !== JSON.stringify(EXPECTED_KIT_CASE_TEACHERS)) {
+      issues.push(`pengajar sesi=${s.teacherNames.join(",") || "kosong"} (diharapkan ${EXPECTED_KIT_CASE_TEACHERS.join(",")})`);
+    }
+  }
+
+  // Roster: 0 non-aktif, tepat 6 PESERTA + 1 PENGAJAR sintetis eksak
+  const nonActiveRoster = snapshot.roster.filter((r) => r.status !== "ACTIVE");
+  const activeRoster = snapshot.roster.filter((r) => r.status === "ACTIVE");
+  if (nonActiveRoster.length > 0 || activeRoster.length !== 7) {
+    issues.push(`roster aktif=${activeRoster.length}, non-aktif=${nonActiveRoster.length} (diharapkan 7 aktif, 0 non-aktif)`);
+  } else {
+    const peserta = activeRoster.filter((r) => r.formType === "PESERTA");
+    const pengajar = activeRoster.filter((r) => r.formType === "PENGAJAR");
+    const otherRole = activeRoster.filter((r) => r.formType !== "PESERTA" && r.formType !== "PENGAJAR");
+    if (otherRole.length > 0 || peserta.length !== 6 || pengajar.length !== 1) {
+      issues.push(`komposisi roster PESERTA=${peserta.length}, PENGAJAR=${pengajar.length}, lainnya=${otherRole.length} (diharapkan 6 PESERTA, 1 PENGAJAR)`);
+    }
+    if (JSON.stringify(sorted(peserta.map((r) => r.snapName))) !== JSON.stringify(EXPECTED_KIT_CASE_PARTICIPANTS)) {
+      issues.push("nama peserta roster tidak sesuai fingerprint sintetis Peserta Sintetis 01..06");
+    }
+    if (JSON.stringify(sorted(pengajar.map((r) => r.snapName))) !== JSON.stringify(EXPECTED_KIT_CASE_TEACHERS)) {
+      issues.push("nama pengajar roster tidak sesuai fingerprint sintetis Pengajar Sintetis 01");
+    }
+    const invalidMeta = activeRoster.filter((r) => r.origin !== "MANUAL" || r.personKind !== "EXTERNAL" || r.snapNip !== null || r.snapUnitName !== "Instansi Fiktif");
+    if (invalidMeta.length > 0) {
+      issues.push(`terdapat ${invalidMeta.length} entri roster dengan metadata non-sintetis (origin/kind/nip/instansi tidak cocok)`);
+    }
+  }
+
+  // Form utama & pendukung
+  const unexpectedForms = snapshot.forms.filter((f) => !ALLOWED_KIT_CASE_FORM_TYPES.has(f.formType));
+  if (unexpectedForms.length > 0) {
+    issues.push(`form tidak dikenal: ${unexpectedForms.map((f) => f.formType).join(",")}`);
+  }
+  const pesertaForm = snapshot.forms.find((f) => f.formType === "PESERTA");
+  const pengajarForm = snapshot.forms.find((f) => f.formType === "PENGAJAR");
+  if (!pesertaForm?.enabled || !pengajarForm?.enabled) {
+    issues.push("form utama PESERTA dan/atau PENGAJAR tidak aktif");
+  }
+
+  const expectedCheckinWindow = snapshot.startDate
+    ? { startDate: addDays(snapshot.startDate, -1), startTime: "14:00", endDate: snapshot.startDate, endTime: "10:00" }
+    : null;
+
+  const missingSteps: KitCaseRepairStep[] = [];
+
+  // Periksa SEMINAR_KIT & versi kit (harus kosong atau prefix eksak v1..v3)
+  const kitForm = snapshot.forms.find((f) => f.formType === "SEMINAR_KIT");
+  if (!kitForm) {
+    missingSteps.push("enable_seminar_kit", "kit_v1", "kit_v2", "kit_v3");
+  } else {
+    if (!kitForm.enabled) {
+      issues.push("form SEMINAR_KIT ada tetapi berstatus nonaktif (tidak sesuai pola partial seed)");
+    }
+    if (kitForm.auxWindows.length > 0) {
+      issues.push(`form SEMINAR_KIT memiliki ${kitForm.auxWindows.length} jendela jadwal (seharusnya kosong pada fixture ini)`);
+    }
+    const versions = [...kitForm.kitVersions].sort((a, b) => a.versionNo - b.versionNo);
+    if (versions.length > KIT_CASE_EXPECTED_KIT_VERSIONS.length) {
+      issues.push(`jumlah versi Seminar Kit=${versions.length} melebihi 3`);
+    } else {
+      let prevItemIds: string[] = [];
+      for (let i = 0; i < versions.length; i++) {
+        const v = versions[i]!;
+        const expectedNo = i + 1;
+        const expectedLabels = KIT_CASE_EXPECTED_KIT_VERSIONS[i]!;
+        if (v.versionNo !== expectedNo) {
+          issues.push(`urutan versionNo Seminar Kit tidak konsisten (ditemukan v${v.versionNo}, diharapkan v${expectedNo})`);
+          break;
+        }
+        const sortedItems = [...v.items].sort((a, b) => a.position - b.position);
+        const actualLabels = sortedItems.map((it) => it.label);
+        if (JSON.stringify(actualLabels) !== JSON.stringify(expectedLabels)) {
+          issues.push(`isi Seminar Kit v${expectedNo}=[${actualLabels.join(", ")}] tidak sesuai [${expectedLabels.join(", ")}]`);
+          break;
+        }
+        // Pastikan itemId stabil dipertahankan dari versi sebelumnya
+        for (let p = 0; p < prevItemIds.length; p++) {
+          if (sortedItems[p]?.itemId !== prevItemIds[p]) {
+            issues.push(`itemId Seminar Kit v${expectedNo} posisi ${p + 1} tidak konsisten dengan versi sebelumnya`);
+            break;
+          }
+        }
+        prevItemIds = sortedItems.map((it) => it.itemId);
+      }
+      if (versions.length < 1) missingSteps.push("kit_v1");
+      if (versions.length < 2) missingSteps.push("kit_v2");
+      if (versions.length < 3) missingSteps.push("kit_v3");
+    }
+  }
+
+  // Periksa CHECKIN, lokasi, dan jendela jadwal
+  const checkinForm = snapshot.forms.find((f) => f.formType === "CHECKIN");
+  if (!checkinForm) {
+    missingSteps.push("enable_checkin", "checkin_location", "checkin_window");
+  } else {
+    if (!checkinForm.enabled) {
+      issues.push("form CHECKIN ada tetapi berstatus nonaktif (tidak sesuai pola partial seed)");
+    }
+    if (checkinForm.location === null) {
+      missingSteps.push("checkin_location");
+    } else if (checkinForm.location !== KIT_CASE_CHECKIN_LOCATION) {
+      issues.push(`checkinLocation="${checkinForm.location}" (diharapkan null atau "${KIT_CASE_CHECKIN_LOCATION}")`);
+    }
+    if (checkinForm.auxWindows.length === 0) {
+      missingSteps.push("checkin_window");
+    } else if (checkinForm.auxWindows.length > 1) {
+      issues.push(`jendela CHECKIN berjumlah ${checkinForm.auxWindows.length} (diharapkan 0 atau 1)`);
+    } else {
+      const w = checkinForm.auxWindows[0]!;
+      const matchesWindow =
+        w.status === "ACTIVE" &&
+        expectedCheckinWindow !== null &&
+        w.localDate === expectedCheckinWindow.startDate &&
+        w.startTime === expectedCheckinWindow.startTime &&
+        w.endLocalDate === expectedCheckinWindow.endDate &&
+        w.endTime === expectedCheckinWindow.endTime;
+      if (!matchesWindow) {
+        issues.push(
+          `jendela CHECKIN=${w.status} ${w.localDate ?? "null"} ${w.startTime}–${w.endLocalDate ?? "null"} ${w.endTime} tidak sesuai ekspektasi`,
+        );
+      }
+    }
+  }
+
+  const eligible = issues.length === 0;
+  return {
+    eligible,
+    alreadyComplete: eligible && missingSteps.length === 0,
+    issues,
+    missingSteps: eligible ? missingSteps : [],
+    expectedCheckinWindow,
+  };
+}
+
+export interface RepairKitCaseOptions {
+  /** ID kegiatan target (wajib UUID eksak — diverifikasi bersama seluruh fingerprint fixture). */
+  activityId: string;
+  /** Callback progres non-sensitif per tahap. */
+  onProgress?: (message: string) => void;
+  /** Hook opsional khusus pengujian failure-injection / konkurensi terisolasi. */
+  onBeforeStep?: (step: KitCaseRepairStep) => Promise<void> | void;
+  /** URL koneksi opsional untuk advisory lock (bawaan: `process.env.DATABASE_URL`). */
+  lockConnectionString?: string;
+  /** Biarkan koneksi Prisma tetap terbuka (dipakai oleh uji integrasi agar tidak memutus pool bersama). */
+  keepDbOpen?: boolean;
+}
+
+export interface RepairKitCaseResult {
+  activityId: string;
+  activityName: string;
+  alreadyComplete: boolean;
+  appliedSteps: KitCaseRepairStep[];
+  kitVersionNo: number;
+  checkinWindow: { startDate: string; startTime: string; endDate: string; endTime: string };
+}
 
 function sorted(xs: readonly string[]): string[] {
   return [...xs].sort();
@@ -556,6 +843,306 @@ export async function populateSynthetic(opts: PopulateOptions): Promise<Populate
       volumeAuditSkipped: VOLUME_AUDIT_TOTAL - missingAuditEntries.length,
       adminCreated,
       adminPreserved,
+    };
+  } finally {
+    await lockClient.query("SELECT pg_advisory_unlock($1)", [SYNTHETIC_SEED_LOCK_KEY]).catch(() => undefined);
+    await lockClient.end().catch(() => undefined);
+    if (!opts.keepDbOpen) await db().$disconnect().catch(() => undefined);
+  }
+}
+
+/**
+ * Targeted partial fixture repair khusus untuk fixture kedelapan (`Pelatihan Uji Jadwal Seminar Kit (Sintetis)`)
+ * yang terhenti di tengah `populateSynthetic()` setelah `buildTraining()` memublikasikan kegiatan.
+ *
+ * Jaminan keamanan:
+ * - Dilindungi PostgreSQL advisory lock (`SYNTHETIC_SEED_LOCK_KEY`) agar tidak berbalapan dengan repair lain atau `seed --lanjutkan`;
+ * - Fail-closed pada seluruh guard global DB sintetis (0 person/work_unit/import, 0 kegiatan non-sintetis, seluruh fixture lain utuh);
+ * - Memverifikasi ID kegiatan + nama eksak + seluruh fingerprint kegiatan (status, tanggal, sesi, guru, 7 roster, 0 kehadiran,
+ *   form utama aktif, dan status form pendukung sebagai prefix sah) sebelum mutasi apa pun;
+ * - Menggunakan layanan aplikasi resmi (`enableAuxForm`, `saveKitConfig`, `setCheckinLocation`, `setAuxWindow`)
+ *   yang masing-masing berjalan dalam transaksi berkunci `lockActivity` (`FOR UPDATE`) dan mencatat `audit_log` sah;
+ * - Idempoten & resumable: menjalankan ulang setelah selesai atau pasca-kegagalan tengah proses tidak menimbulkan duplikasi;
+ * - Tidak menyentuh akun administrator, audit log lama, ID kegiatan, roster, sesi utama, maupun token QR form utama.
+ */
+export async function repairPartialKitCaseFixture(opts: RepairKitCaseOptions): Promise<RepairKitCaseResult> {
+  if (!UUID_RE.test(opts.activityId)) {
+    throw new SeedRecoveryError("Format --id-kegiatan tidak valid (wajib UUID eksak).");
+  }
+  const log = opts.onProgress ?? (() => undefined);
+  const lockUrl = opts.lockConnectionString ?? process.env.DATABASE_URL;
+  if (!lockUrl) throw new SeedRecoveryError("DATABASE_URL tidak tersedia untuk mengunci proses repair.");
+
+  const lockClient = await acquireSeedAdvisoryLock(lockUrl);
+  const { db } = await import("../../src/shared/db");
+
+  try {
+    const acts = await import("../../src/modules/activities");
+    const repairActor = { sessionId: null, requestId: "seed-repair-kitcase-v1" };
+
+    // 1. Guard global DB sintetis (identik dengan fail-closed posture `populateSynthetic`)
+    const [personCount, unitCount, batchCount, rowCount, liveActivities] = await Promise.all([
+      db().person.count(),
+      db().workUnit.count(),
+      db().importBatch.count(),
+      db().importRow.count(),
+      db().activity.findMany({ where: { deletedAt: null }, select: { id: true, name: true } }),
+    ]);
+    if (personCount > 0 || unitCount > 0 || batchCount > 0 || rowCount > 0) {
+      throw new SeedRecoveryError(
+        `Database mengandung data master/impor (person=${personCount}, work_unit=${unitCount}, import_batch=${batchCount}, import_row=${rowCount}) — repair ditolak (fail-closed).`,
+      );
+    }
+
+    const knownNames = new Set(SYNTHETIC_FIXTURES.map((f) => f.name));
+    const unknownActivities = liveActivities.filter((a) => !knownNames.has(a.name));
+    if (unknownActivities.length > 0) {
+      throw new SeedRecoveryError(
+        `Database berisi ${unknownActivities.length} kegiatan di luar daftar fixture sintetis yang dikenal — repair ditolak (fail-closed).`,
+      );
+    }
+
+    // Pastikan seluruh fixture sintetis LAIN yang sudah ada berada dalam kondisi lengkap & konsisten
+    const otherInconsistent: string[] = [];
+    for (const spec of SYNTHETIC_FIXTURES) {
+      if (spec.key === "kitCase") continue;
+      const check = await verifySingleFixture(db, spec, false);
+      if (check.found && (check.issues.length > 0 || !check.id)) {
+        otherInconsistent.push(`- ${spec.name}: ${check.issues.join("; ")}`);
+      }
+    }
+    if (otherInconsistent.length > 0) {
+      throw new SeedRecoveryError(
+        `Ditemukan ketidakkonsistenan pada fixture lain di luar target repair (fail-closed):\n${otherInconsistent.join("\n")}`,
+      );
+    }
+
+    // 2. Muat dan verifikasi identitas + fingerprint penuh target fixture kedelapan
+    const kitMatches = await db().activity.findMany({
+      where: { name: KIT_CASE_FIXTURE_NAME, deletedAt: null },
+      select: { id: true },
+    });
+    if (kitMatches.length !== 1) {
+      throw new SeedRecoveryError(
+        `Ditemukan ${kitMatches.length} kegiatan aktif bernama "${KIT_CASE_FIXTURE_NAME}" (diharapkan tepat 1) — repair ditolak (fail-closed).`,
+      );
+    }
+
+    const raw = await db().activity.findUnique({
+      where: { id: opts.activityId },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        status: true,
+        deletedAt: true,
+        location: true,
+        startDate: true,
+        endDate: true,
+        category: { select: { code: true } },
+        _count: { select: { attendance: true } },
+        sessions: {
+          where: { auxFormId: null },
+          select: {
+            id: true,
+            status: true,
+            title: true,
+            localDate: true,
+            startTime: true,
+            endTime: true,
+            teachers: { where: { status: "ACTIVE" }, select: { rosterEntry: { select: { snapName: true } } } },
+          },
+        },
+        roster: {
+          select: {
+            status: true,
+            formType: true,
+            origin: true,
+            personKind: true,
+            snapName: true,
+            snapNip: true,
+            snapUnitName: true,
+          },
+        },
+        forms: {
+          select: {
+            id: true,
+            formType: true,
+            enabled: true,
+            token: true,
+            location: true,
+            auxWindows: {
+              select: { status: true, localDate: true, endLocalDate: true, startTime: true, endTime: true },
+            },
+            kitVersions: {
+              orderBy: { versionNo: "asc" },
+              select: {
+                versionNo: true,
+                items: { orderBy: { position: "asc" }, select: { position: true, itemId: true, label: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!raw || raw.id !== kitMatches[0]!.id) {
+      throw new SeedRecoveryError(
+        `Kegiatan dengan --id-kegiatan=${opts.activityId} tidak cocok dengan fixture "${KIT_CASE_FIXTURE_NAME}" — repair ditolak (fail-closed).`,
+      );
+    }
+
+    const snapshot: KitCaseFingerprintSnapshot = {
+      id: raw.id,
+      name: raw.name,
+      kind: raw.kind,
+      categoryCode: raw.category.code,
+      status: raw.status,
+      deletedAt: raw.deletedAt,
+      location: raw.location,
+      startDate: dateOnly(raw.startDate),
+      endDate: dateOnly(raw.endDate),
+      totalAttendanceCount: raw._count.attendance,
+      learningSessions: raw.sessions.map((s) => ({
+        status: s.status,
+        title: s.title,
+        localDate: dateOnly(s.localDate),
+        startTime: s.startTime,
+        endTime: s.endTime,
+        teacherNames: s.teachers.map((t) => t.rosterEntry.snapName),
+      })),
+      roster: raw.roster,
+      forms: raw.forms.map((f) => ({
+        formType: f.formType,
+        enabled: f.enabled,
+        location: f.location,
+        auxWindows: f.auxWindows.map((w) => ({
+          status: w.status,
+          localDate: dateOnly(w.localDate),
+          endLocalDate: dateOnly(w.endLocalDate),
+          startTime: w.startTime,
+          endTime: w.endTime,
+        })),
+        kitVersions: f.kitVersions,
+      })),
+    };
+
+    const evaluation = evaluateKitCaseFingerprint(snapshot, opts.activityId);
+    if (!evaluation.eligible || !evaluation.expectedCheckinWindow) {
+      throw new SeedRecoveryError(
+        `Verifikasi fingerprint fixture target gagal (fail-closed, tidak ada perubahan dilakukan):\n- ${evaluation.issues.join("\n- ")}`,
+      );
+    }
+
+    const kitCaseSpec = SYNTHETIC_FIXTURES.find((s) => s.key === "kitCase")!;
+    if (evaluation.alreadyComplete) {
+      const check = await verifySingleFixture(db, kitCaseSpec, false);
+      if (!check.found || check.issues.length > 0) {
+        throw new SeedRecoveryError(`Verifikasi ulang fixture gagal: ${check.issues.join("; ")}`);
+      }
+      log(`[repair] ✓ ${KIT_CASE_FIXTURE_NAME} (${raw.id}) sudah lengkap — tidak ada perubahan`);
+      return {
+        activityId: raw.id,
+        activityName: raw.name,
+        alreadyComplete: true,
+        appliedSteps: [],
+        kitVersionNo: 3,
+        checkinWindow: evaluation.expectedCheckinWindow,
+      };
+    }
+
+    // Catat token & ID form utama serta sesi utama sebelum repair untuk verifikasi preservasi pasca-repair
+    const beforeMainTokens = Object.fromEntries(
+      raw.forms.filter((f) => f.formType === "PESERTA" || f.formType === "PENGAJAR").map((f) => [f.formType, `${f.id}:${f.token}`]),
+    );
+    const beforeLearningSessionId = raw.sessions[0]!.id;
+
+    // 3. Jalankan HANYA langkah yang belum selesai melalui application services existing
+    const appliedSteps: KitCaseRepairStep[] = [];
+    for (const step of evaluation.missingSteps) {
+      if (opts.onBeforeStep) await opts.onBeforeStep(step);
+      switch (step) {
+        case "enable_seminar_kit":
+          log("[repair] + mengaktifkan form SEMINAR_KIT…");
+          await acts.enableAuxForm(raw.id, "SEMINAR_KIT", repairActor);
+          break;
+        case "kit_v1":
+          log("[repair] + membentuk Seminar Kit v1 (1 item)…");
+          await acts.saveKitConfig(raw.id, null, [{ label: "Tas pelatihan" }], repairActor);
+          break;
+        case "kit_v2": {
+          log("[repair] + membentuk Seminar Kit v2 (2 item)…");
+          const k1 = await db().kitVersionItem.findMany({
+            where: { version: { activityId: raw.id, versionNo: 1 } },
+            orderBy: { position: "asc" },
+            select: { itemId: true, label: true },
+          });
+          if (k1.length !== 1) throw new SeedRecoveryError("Seminar Kit v1 tidak ditemukan/tidak valid sebelum membentuk v2.");
+          await acts.saveKitConfig(raw.id, 1, [...k1.map((i) => ({ id: i.itemId, label: i.label })), { label: "Modul cetak" }], repairActor);
+          break;
+        }
+        case "kit_v3": {
+          log("[repair] + membentuk Seminar Kit v3 (3 item)…");
+          const k2 = await db().kitVersionItem.findMany({
+            where: { version: { activityId: raw.id, versionNo: 2 } },
+            orderBy: { position: "asc" },
+            select: { itemId: true, label: true },
+          });
+          if (k2.length !== 2) throw new SeedRecoveryError("Seminar Kit v2 tidak ditemukan/tidak valid sebelum membentuk v3.");
+          await acts.saveKitConfig(raw.id, 2, [...k2.map((i) => ({ id: i.itemId, label: i.label })), { label: "Alat tulis" }], repairActor);
+          break;
+        }
+        case "enable_checkin":
+          log("[repair] + mengaktifkan form CHECKIN…");
+          await acts.enableAuxForm(raw.id, "CHECKIN", repairActor);
+          break;
+        case "checkin_location":
+          log(`[repair] + menetapkan lokasi Check-in (${KIT_CASE_CHECKIN_LOCATION})…`);
+          await acts.setCheckinLocation(raw.id, KIT_CASE_CHECKIN_LOCATION, repairActor);
+          break;
+        case "checkin_window":
+          log(
+            `[repair] + menetapkan jadwal jendela CHECKIN (${evaluation.expectedCheckinWindow.startDate} ${evaluation.expectedCheckinWindow.startTime} – ${evaluation.expectedCheckinWindow.endDate} ${evaluation.expectedCheckinWindow.endTime})…`,
+          );
+          await acts.setAuxWindow(
+            raw.id,
+            "CHECKIN",
+            { ...evaluation.expectedCheckinWindow, reason: "Jadwal check-in" },
+            repairActor,
+          );
+          break;
+      }
+      appliedSteps.push(step);
+    }
+
+    // 4. Verifikasi menyeluruh pasca-repair: lulus verifySingleFixture + data/QR/sesi lama 100% utuh
+    const post = await verifySingleFixture(db, kitCaseSpec, false);
+    if (!post.found || post.id !== raw.id || post.issues.length > 0) {
+      throw new SeedRecoveryError(`Verifikasi pasca-repair gagal pada ${KIT_CASE_FIXTURE_NAME}: ${post.issues.join("; ")}`);
+    }
+    const afterForms = await db().attendanceForm.findMany({
+      where: { activityId: raw.id, formType: { in: ["PESERTA", "PENGAJAR"] } },
+      select: { id: true, formType: true, token: true },
+    });
+    const afterMainTokens = Object.fromEntries(afterForms.map((f) => [f.formType, `${f.id}:${f.token}`]));
+    if (JSON.stringify(afterMainTokens) !== JSON.stringify(beforeMainTokens)) {
+      throw new SeedRecoveryError("Invarian pasca-repair gagal: ID atau token QR form utama berubah.");
+    }
+    const afterLearning = await db().session.findMany({
+      where: { activityId: raw.id, auxFormId: null, status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (afterLearning.length !== 1 || afterLearning[0]!.id !== beforeLearningSessionId) {
+      throw new SeedRecoveryError("Invarian pasca-repair gagal: sesi pembelajaran utama berubah.");
+    }
+
+    log(`[repair] ✔ ${KIT_CASE_FIXTURE_NAME} selesai diperbaiki (${appliedSteps.length} langkah diterapkan)`);
+    return {
+      activityId: raw.id,
+      activityName: raw.name,
+      alreadyComplete: false,
+      appliedSteps,
+      kitVersionNo: 3,
+      checkinWindow: evaluation.expectedCheckinWindow,
     };
   } finally {
     await lockClient.query("SELECT pg_advisory_unlock($1)", [SYNTHETIC_SEED_LOCK_KEY]).catch(() => undefined);
