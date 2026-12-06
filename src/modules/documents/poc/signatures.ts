@@ -1,4 +1,3 @@
-import { chromium } from "playwright";
 import type { SignatureBank } from "./fixtures";
 
 /**
@@ -32,6 +31,7 @@ function svg(seed: number, w: number, h: number): string {
 }
 
 export async function generateSignatureBank(): Promise<SignatureBank> {
+  const { chromium } = await import("playwright"); // M9.3B.2: dimuat malas (lihat chromium-renderer.ts)
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ deviceScaleFactor: 1 });

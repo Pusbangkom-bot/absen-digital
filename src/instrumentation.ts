@@ -12,7 +12,8 @@ export async function register(): Promise<void> {
   const { deployTarget, finalizationRunnerEnabled, pdfEngine, startupFailureAction } = await import("@/shared/config/deploy-target");
   const { runStartupPreflight, failClosed } = await import("@/shared/startup/preflight");
   const { logger } = await import("@/shared/logging/logger");
-  const pre = await runStartupPreflight();
+  // M9.3B.2: cloud → kueri preflight lewat pool aplikasi (tanpa handshake koneksi tambahan per cold start).
+  const pre = await runStartupPreflight(deployTarget() === "cloud" ? { appDb: true } : {});
   if (!pre.ok) {
     logger.error("startup.preflight.failed", { problems: pre.problems.map((p) => p.code), applied: pre.applied, expected: pre.expected, target: deployTarget() });
     if (startupFailureAction() === "exit") failClosed(pre);

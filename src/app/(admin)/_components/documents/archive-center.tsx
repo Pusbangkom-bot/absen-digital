@@ -123,7 +123,7 @@ export function ArchiveCenter({ data, filters }: { data: ArchiveCenterResult; fi
                   {it.activityDeleted ? (
                     <span className="font-semibold text-fg [overflow-wrap:anywhere]">{it.activityName}</span>
                   ) : (
-                    <Link href={`/kegiatan/${it.activityId}?tab=dokumen`} className="font-semibold text-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
+                    <Link prefetch={false} href={`/kegiatan/${it.activityId}?tab=dokumen`} className="font-semibold text-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
                       {it.activityName}
                     </Link>
                   )}

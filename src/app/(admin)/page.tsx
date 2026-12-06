@@ -36,7 +36,7 @@ function ActivityRow({ a, showProgress }: { a: CenterItem; showProgress: boolean
   return (
     <li className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5" data-testid="dashboard-activity">
       <div className="min-w-0">
-        <Link href={`/kegiatan/${a.id}`} className="font-medium text-fg underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus [overflow-wrap:anywhere]">
+        <Link prefetch={false} href={`/kegiatan/${a.id}`} className="font-medium text-fg underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus [overflow-wrap:anywhere]">
           {a.name}
         </Link>
         <p className="mt-0.5 text-[12.5px] text-fg-muted">
@@ -58,10 +58,10 @@ function ActivityRow({ a, showProgress }: { a: CenterItem; showProgress: boolean
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
-        <Link href={`/kegiatan/${a.id}?tab=monitoring`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "min-h-[40px]")}>
+        <Link prefetch={false} href={`/kegiatan/${a.id}?tab=monitoring`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "min-h-[40px]")}>
           <Activity aria-hidden="true" /> Monitoring
         </Link>
-        <Link href={`/kegiatan/${a.id}?tab=absensi`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "min-h-[40px]")}>
+        <Link prefetch={false} href={`/kegiatan/${a.id}?tab=absensi`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "min-h-[40px]")}>
           <QrCode aria-hidden="true" /> QR
         </Link>
       </div>
@@ -106,7 +106,7 @@ export default async function DashboardPage() {
             <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.025em] text-fg">Dashboard</h1>
             <p className="text-[14px] text-fg-muted">Ringkasan kehadiran hari ini dan tindakan yang perlu diselesaikan.</p>
           </div>
-          <Link href="/kegiatan/baru" className={cn(buttonVariants(), "min-h-[44px] w-fit")} data-testid="dashboard-new-activity">
+          <Link prefetch={false} href="/kegiatan/baru" className={cn(buttonVariants(), "min-h-[44px] w-fit")} data-testid="dashboard-new-activity">
             <CalendarPlus aria-hidden="true" /> Buat Kegiatan
           </Link>
         </div>
@@ -119,7 +119,7 @@ export default async function DashboardPage() {
         <ul className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4" data-testid="dashboard-kpi">
           {kpis.map((k) => (
             <li key={k.label}>
-              <Link
+              <Link prefetch={false}
                 href={k.href}
                 className="glass group flex h-full min-h-[96px] items-start gap-3.5 rounded-[var(--radius-card)] px-4 py-4 transition-[border-color,box-shadow] hover:border-accent/60 hover:shadow-[0_10px_26px_-18px_var(--glow-gold)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 data-testid={k.testId}
@@ -167,7 +167,7 @@ export default async function DashboardPage() {
                   title="Tidak ada kegiatan hari ini"
                   description={d.upcoming.length ? "Lihat kegiatan mendatang di bawah, atau buat kegiatan baru." : "Buat kegiatan baru untuk mulai mencatat kehadiran."}
                   action={
-                    <Link href="/kegiatan/baru" className={cn(buttonVariants({ size: "sm" }), "min-h-[40px]")}>
+                    <Link prefetch={false} href="/kegiatan/baru" className={cn(buttonVariants({ size: "sm" }), "min-h-[40px]")}>
                       <CalendarPlus aria-hidden="true" /> Buat Kegiatan
                     </Link>
                   }
@@ -182,7 +182,7 @@ export default async function DashboardPage() {
                 <CardTitle>Kegiatan mendatang</CardTitle>
                 <CardDescription>Terurut dari tanggal terdekat.</CardDescription>
               </div>
-              <Link href="/kegiatan?status=TERJADWAL" className="inline-flex min-h-[40px] w-fit items-center gap-1 text-[13px] font-medium text-accent-fg underline-offset-2 hover:underline">
+              <Link prefetch={false} href="/kegiatan?status=TERJADWAL" className="inline-flex min-h-[40px] w-fit items-center gap-1 text-[13px] font-medium text-accent-fg underline-offset-2 hover:underline">
                 Semua kegiatan terjadwal <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>
             </CardHeader>
@@ -208,7 +208,7 @@ export default async function DashboardPage() {
             <ul className="flex flex-col gap-2">
               {quick.map((q) => (
                 <li key={q.label}>
-                  <Link
+                  <Link prefetch={false}
                     href={q.href}
                     className="group flex min-h-[52px] items-center gap-3 rounded-[12px] border border-glass-line bg-surface/60 px-3.5 py-2.5 transition-[border-color] hover:border-accent/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                   >

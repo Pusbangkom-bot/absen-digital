@@ -283,7 +283,7 @@ export function ActivityLogView({ data, filters }: { data: ActivityLogResult; fi
                       {r.activity ? (
                         <>
                           {" · "}
-                          <Link href={`/kegiatan/${r.activity.id}`} className="font-medium text-accent-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
+                          <Link prefetch={false} href={`/kegiatan/${r.activity.id}`} className="font-medium text-accent-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
                             {r.activity.name || "Kegiatan"}
                           </Link>
                         </>

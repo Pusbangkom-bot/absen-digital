@@ -10,7 +10,7 @@
  * Kegiatan bertanda uji coba dari data lama tidak masuk KPI (sama seperti Monitoring Center). Tanpa NIP/TTD.
  */
 import { db } from "@/shared/db";
-import { monitoringCenter, type CenterItem } from "./monitoring-service";
+import { monitoringCenterViews, type CenterItem, type CenterResult } from "./monitoring-service";
 
 export type DashboardOverview = {
   asOf: string;
@@ -26,7 +26,8 @@ function wibToday(d: Date): string {
 }
 
 export async function dashboardOverview(): Promise<DashboardOverview> {
-  const [all, ongoing, scheduled] = await Promise.all([monitoringCenter({}), monitoringCenter({ status: "BERLANGSUNG" }), monitoringCenter({ status: "TERJADWAL" })]);
+  // M9.3B.2: tiga tampilan dari SATU snapshot (sebelumnya tiga transaksi paralel: 3× koneksi & ±3× kueri).
+  const [all, ongoing, scheduled] = (await monitoringCenterViews({}, [{}, { status: "BERLANGSUNG" }, { status: "TERJADWAL" }])) as [CenterResult, CenterResult, CenterResult];
   const today = wibToday(new Date(all.asOf));
   const todayDate = new Date(`${today}T00:00:00.000Z`);
   const LIVE_OPS = { deletedAt: null, trialMarkedAt: null } as const;

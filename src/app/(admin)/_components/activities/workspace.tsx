@@ -78,7 +78,10 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
     const p = new URLSearchParams(params.toString());
     if (t === "ringkasan") p.delete("tab");
     else p.set("tab", t);
-    router.replace(`${pathname}${p.toString() ? `?${p}` : ""}`, { scroll: false });
+    // M9.3B.2: tab murni sisi klien — komponen server halaman ini tidak memakai `tab` (data tab dimuat lewat API
+    // masing-masing), jadi `router.replace` hanya memicu render RSC ulang yang sia-sia (sesi + getActivity). History
+    // API native disinkronkan App Router dengan `useSearchParams`; URL/deep link `?tab=` tetap sama, tanpa scroll.
+    window.history.replaceState(null, "",`${pathname}${p.toString() ? `?${p}` : ""}`);
   }
 
   function onTabKey(e: React.KeyboardEvent, i: number) {
