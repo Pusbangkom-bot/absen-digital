@@ -128,14 +128,14 @@ export function ArchiveCenter({ data, filters, pdfEngine = "local" }: { data: Ar
             {data.items.map((it) => {
               const isSnap = it.archiveMode === "snapshot";
               const snapOrientation = it.orientation ?? "portrait";
-              const snapHref = `/cetak/dokumen?sumber=arsip&kegiatan=${it.activityId}&versi=${it.versionId}&jenis=${it.kind}&orientasi=${snapOrientation}&kembali=${encodeURIComponent("/dokumen?tampil=arsip")}`;
+              const snapHref = `/cetak/dokumen?sumber=arsip&kegiatan=${it.activityId}&versi=${it.versionId}&jenis=${it.kind}&orientasi=${snapOrientation}&kembali=${encodeURIComponent("/dokumen")}`;
               return (
                 <li key={it.key} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5" data-testid="archive-row">
                   <div className="min-w-0">
                     {it.activityDeleted ? (
                       <span className="font-semibold text-fg [overflow-wrap:anywhere]">{it.activityName}</span>
                     ) : (
-                      <Link prefetch={false} href={`/kegiatan/${it.activityId}?tab=dokumen`} className="font-semibold text-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
+                      <Link prefetch={false} href={`/kegiatan/${it.activityId}?tab=dokumen&kembali=${encodeURIComponent("/dokumen")}`} className="font-semibold text-fg underline-offset-2 hover:underline [overflow-wrap:anywhere]">
                         {it.activityName}
                       </Link>
                     )}
@@ -176,13 +176,16 @@ export function ArchiveCenter({ data, filters, pdfEngine = "local" }: { data: Ar
                         <Printer aria-hidden="true" /> Cetak Nonaktif
                       </Button>
                     ) : (
-                      <Link
+                      <a
                         href={snapHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className={cn(buttonVariants({ size: "sm", variant: it.state === "BERLAKU" ? "primary" : "secondary" }), "shrink-0")}
+                        aria-label={`Cetak atau simpan PDF arsip ${it.activityName} — ${KIND[it.kind] ?? it.kind} (buka di tab baru)`}
                         data-testid="archive-center-print"
                       >
                         <Printer aria-hidden="true" /> Cetak / Simpan PDF
-                      </Link>
+                      </a>
                     )
                   ) : it.archiveId ? (
                     <Button type="button" size="sm" variant={it.state === "BERLAKU" ? "primary" : "secondary"} className="shrink-0" onClick={() => void download(it.activityId, it.archiveId!)} loading={busy === it.archiveId} loadingLabel="Mengunduh…">

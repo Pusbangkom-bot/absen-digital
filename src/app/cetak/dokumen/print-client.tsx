@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Loader2, Printer, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Loader2, Printer, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
@@ -171,6 +171,15 @@ export function BrowserPrintClient({
   const [reloadTick, setReloadTick] = React.useState(0);
   const [printOpened, setPrintOpened] = React.useState(false);
   const sheetRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Isolasi siklus hidup halaman cetak: pasang marker data-print-page saat aktif & bersihkan segera saat keluar.
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-print-page", "1");
+    return () => {
+      root.removeAttribute("data-print-page");
+    };
+  }, []);
 
   // Bersihkan data tanda tangan dari memori saat komponen dibongkar (tidak pernah masuk localStorage/cache persisten).
   React.useEffect(() => {
@@ -408,6 +417,14 @@ export function BrowserPrintClient({
     window.print();
   }
 
+  function handleCloseTab() {
+    // Tutup tab cetak terisolasi secara aman; bila browser menahan window.close() (tab tunggal), kembali ke backHref.
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) router.push(backHref);
+    }, 150);
+  }
+
   function switchOrientation(next: Orientation) {
     if (!kind || !activityId || next === orientation) return;
     router.replace(
@@ -436,9 +453,17 @@ export function BrowserPrintClient({
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCloseTab}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[12px] font-medium text-[#e2c58c] hover:bg-white/10"
+                data-testid="print-close"
+              >
+                <X className="size-3.5" aria-hidden="true" /> Tutup Tab
+              </button>
               <Link
                 href={backHref}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[12px] font-medium text-[#e2c58c] hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[12px] font-medium text-slate-200 hover:bg-white/10"
                 data-testid="print-back"
               >
                 <ArrowLeft className="size-3.5" aria-hidden="true" /> Kembali

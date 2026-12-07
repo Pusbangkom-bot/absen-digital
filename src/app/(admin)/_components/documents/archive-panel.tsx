@@ -1,7 +1,6 @@
 "use client";
 
 import { Archive, ChevronDown, Download, FileText, History, Loader2, Printer } from "lucide-react";
-import Link from "next/link";
 import * as React from "react";
 import type { PdfEngine } from "@/shared/config/deploy-target";
 import { Badge } from "@/shared/ui/badge";
@@ -164,14 +163,16 @@ export function ArchivePanel({ activityId, data }: { activityId: string; data: A
                     <Printer aria-hidden="true" /> Cetak Nonaktif
                   </Button>
                 ) : (
-                  <Link
+                  <a
                     href={snapshotPrintHref(v.id, d.kind)}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={cn(buttonVariants({ variant: primary ? "primary" : "secondary", size: "sm" }), "sm:min-w-[164px]")}
-                    aria-label={`Cetak atau simpan PDF arsip ${KIND[d.kind] ?? d.kind} ${orientation === "portrait" ? "Portrait" : "Landscape"} versi ${v.versionNo}`}
+                    aria-label={`Cetak atau simpan PDF arsip ${KIND[d.kind] ?? d.kind} ${orientation === "portrait" ? "Portrait" : "Landscape"} versi ${v.versionNo} (buka di tab baru)`}
                     data-testid={`archive-print-${d.kind}-v${v.versionNo}`}
                   >
                     <Printer aria-hidden="true" /> Cetak / Simpan PDF
-                  </Link>
+                  </a>
                 )}
               </li>
             ))}

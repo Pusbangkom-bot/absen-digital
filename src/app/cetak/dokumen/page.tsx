@@ -49,10 +49,11 @@ export default async function BrowserPrintPage({
 
   return (
     <>
+      {/* Tanpa `precedence` agar React tidak menahan stylesheet cetak di <head> setelah route dibongkar. */}
       <link
         rel="stylesheet"
         href={`/cetak/dokumen/style.css?orientasi=${orientation}&template=${encodeURIComponent(templateVersion)}`}
-        precedence="print-doc"
+        data-print-stylesheet="1"
       />
       <BrowserPrintClient
         csrfToken={csrfToken}

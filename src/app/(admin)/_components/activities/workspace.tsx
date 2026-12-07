@@ -111,10 +111,10 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
     }
   }
 
-  // Kembali ke Monitoring Center / Dokumen & Arsip dengan filter yang sama (hanya jalur internal yang diterima).
+  // Kembali ke Monitoring Center / Arsip dengan filter yang sama (hanya jalur internal yang diterima).
   const back = params.get("kembali");
   const backHref = back && /^\/(monitoring|dokumen)(\?[\w=&%.\-+]*)?$/.test(back) ? back : null;
-  const backLabel = backHref?.startsWith("/dokumen") ? "Kembali ke Dokumen & Arsip" : "Kembali ke Monitoring Center";
+  const backLabel = backHref?.startsWith("/dokumen") ? "Kembali ke Arsip" : "Kembali ke Monitoring Center";
 
   return (
     <div className="flex flex-col gap-5">

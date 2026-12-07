@@ -244,40 +244,45 @@ test.describe("M9.4.1 — Favicon/Manifest & FGD Narasumber End-to-End", () => {
     await expect(page.getByTestId("doc-card-NARASUMBER")).toContainText("Daftar Hadir Narasumber");
     await shot(page, "m941-05-workspace-dokumen-fgd.png");
 
-    // Cetak Portrait
-    await page.getByTestId("doc-print-NARASUMBER").click();
-    await expect(page).toHaveURL(/\/cetak\/dokumen.*jenis=NARASUMBER/);
-    await expect(page.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
-    await expect(page.getByTestId("print-sheet")).toContainText("Narasumber FGD Evaluasi Kurikulum Pelatihan Sintetis");
-    await expect(page.getByTestId("print-sheet")).not.toContainText("FGD FGD");
-    await expect(page.getByTestId("print-sheet")).not.toContainText("Waktu Mengajar");
-    await expect(page.getByTestId("print-sheet")).toContainText("Dr. Sinta Narasumber Utama");
-    await expect(page.getByTestId("print-sheet")).toContainText("Prof. Hendra Narasumber Eksternal");
-    await shot(page, "m941-06-cetak-narasumber-portrait.png");
+    // Cetak Portrait pada tab terpisah (WP-3 M9.4.2)
+    const [printPage] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page.getByTestId("doc-print-NARASUMBER").click(),
+    ]);
+    await printPage.waitForLoadState("domcontentloaded");
+    await expect(printPage).toHaveURL(/\/cetak\/dokumen.*jenis=NARASUMBER/);
+    await expect(printPage.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
+    await expect(printPage.getByTestId("print-sheet")).toContainText("Narasumber FGD Evaluasi Kurikulum Pelatihan Sintetis");
+    await expect(printPage.getByTestId("print-sheet")).not.toContainText("FGD FGD");
+    await expect(printPage.getByTestId("print-sheet")).not.toContainText("Waktu Mengajar");
+    await expect(printPage.getByTestId("print-sheet")).toContainText("Dr. Sinta Narasumber Utama");
+    await expect(printPage.getByTestId("print-sheet")).toContainText("Prof. Hendra Narasumber Eksternal");
+    await shot(printPage, "m941-06-cetak-narasumber-portrait.png");
 
     // Verifikasi window.print() & hasilkan sampel PDF Portrait (automated Chromium print-to-PDF)
-    await page.evaluate(() => {
+    await printPage.evaluate(() => {
       (window as unknown as { __p?: number }).__p = 0;
       window.print = () => {
         (window as unknown as { __p?: number }).__p = ((window as unknown as { __p?: number }).__p ?? 0) + 1;
       };
     });
-    await page.getByTestId("print-trigger").click();
-    expect(await page.evaluate(() => (window as unknown as { __p?: number }).__p)).toBe(1);
-    await page.emulateMedia({ media: "print" });
-    const pdfPortrait = await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", displayHeaderFooter: false });
+    await printPage.getByTestId("print-trigger").click();
+    expect(await printPage.evaluate(() => (window as unknown as { __p?: number }).__p)).toBe(1);
+    await printPage.emulateMedia({ media: "print" });
+    const pdfPortrait = await printPage.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", displayHeaderFooter: false });
     expect(pdfPortrait.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     writeFileSync(path.join(EVIDENCE_SAMPLES, "M941_FGD_Narasumber_A4_Portrait.pdf"), pdfPortrait);
-    await page.emulateMedia({ media: "screen" });
+    await printPage.emulateMedia({ media: "screen" });
 
     // Cetak Landscape + hasilkan sampel PDF Landscape
-    await page.goto(`${BASE}/cetak/dokumen?sumber=kegiatan&kegiatan=${createdActivityId}&jenis=NARASUMBER&orientasi=landscape`);
-    await expect(page.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
-    await page.emulateMedia({ media: "print" });
-    const pdfLandscape = await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", landscape: true, displayHeaderFooter: false });
+    await printPage.goto(`${BASE}/cetak/dokumen?sumber=kegiatan&kegiatan=${createdActivityId}&jenis=NARASUMBER&orientasi=landscape`);
+    await expect(printPage.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
+    await printPage.emulateMedia({ media: "print" });
+    const pdfLandscape = await printPage.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", landscape: true, displayHeaderFooter: false });
     expect(pdfLandscape.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     writeFileSync(path.join(EVIDENCE_SAMPLES, "M941_FGD_Narasumber_A4_Landscape.pdf"), pdfLandscape);
-    await page.emulateMedia({ media: "screen" });
+    await printPage.emulateMedia({ media: "screen" });
+    await printPage.close();
 
     // 10. Finalisasi Snapshot → Keluar dari Monitoring → Muncul di Arsip Final
     await page.goto(`${BASE}/kegiatan/${createdActivityId}`);

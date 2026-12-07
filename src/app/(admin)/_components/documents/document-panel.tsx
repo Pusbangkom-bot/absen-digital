@@ -1,7 +1,6 @@
 "use client";
 
 import { AlertTriangle, BedDouble, CheckCircle2, Download, FileText, Info, Loader2, PackageCheck, Printer, RotateCcw, Trash2 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import type { PdfEngine } from "@/shared/config/deploy-target";
@@ -226,14 +225,16 @@ export function DocumentPanel({ activityId, onDeleteActivity }: { activityId: st
                     <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
                     {browserPrint ? (
                       item.available ? (
-                        <Link
+                        <a
                           href={printHref(item.kind)}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className={cn(buttonVariants({ variant: "primary", size: "sm" }), "sm:min-w-[164px]")}
-                          aria-label={`Cetak atau simpan PDF ${item.label}, ${orientation === "portrait" ? "Portrait" : "Landscape"}`}
+                          aria-label={`Cetak atau simpan PDF ${item.label}, ${orientation === "portrait" ? "Portrait" : "Landscape"} (buka di tab baru)`}
                           data-testid={`doc-print-${item.kind}`}
                         >
                           <Printer aria-hidden="true" /> Cetak / Simpan PDF
-                        </Link>
+                        </a>
                       ) : (
                         <Button type="button" variant="primary" size="sm" className="sm:min-w-[164px]" disabled data-testid={`doc-print-${item.kind}`}>
                           <Printer aria-hidden="true" /> Cetak / Simpan PDF

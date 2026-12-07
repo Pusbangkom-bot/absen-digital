@@ -55,52 +55,58 @@ test.describe("M9.4 — Browser Print & Snapshot-Based Activity Archiving (E2E)"
     test.setTimeout(180_000);
     await loginUi(page);
 
-    // 1. Tab Dokumen menampilkan kegiatan belum final.
+    // 1. Pusat Arsip (/dokumen) tidak lagi menampilkan daftar Dokumen Aktif (WP-2 M9.4.2).
     await page.goto(`${BASE}/dokumen`);
-    await expect(page.getByTestId("dc-table")).toContainText("Pelatihan M94 Browser Print E2E (Sintetis)");
+    await expect(page.getByTestId("archive-center")).toBeVisible();
+    await expect(page.getByTestId("archive-center")).not.toContainText("Pelatihan M94 Browser Print E2E (Sintetis)");
     await shot(page, "m94-01-tab-dokumen-1440-light.png");
 
-    // 2. Workspace → Tab Dokumen → tombol Cetak / Simpan PDF.
+    // 2. Workspace → Tab Dokumen → tombol Cetak / Simpan PDF (membuka tab terisolasi baru).
     await page.goto(`${BASE}/kegiatan/${seed.activityId}?tab=dokumen`);
     await expect(page.getByTestId("document-panel")).toBeVisible();
     await expect(page.getByTestId("doc-print-PESERTA")).toContainText("Cetak / Simpan PDF");
     await shot(page, "m94-02-workspace-dokumen-1440-light.png");
 
-    // 3. Buka halaman Browser Print dokumen aktif.
-    await page.getByTestId("doc-print-PESERTA").click();
-    await expect(page).toHaveURL(/\/cetak\/dokumen/);
-    await expect(page.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
-    await expect(page.getByTestId("print-source-badge")).toContainText("Dokumen Aktif");
-    const brokenImgs = await page.evaluate(() => {
+    // 3. Buka halaman Browser Print dokumen aktif pada tab browser terpisah (WP-3 M9.4.2).
+    const [printPage] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page.getByTestId("doc-print-PESERTA").click(),
+    ]);
+    await printPage.waitForLoadState("domcontentloaded");
+    await expect(printPage).toHaveURL(/\/cetak\/dokumen/);
+    await expect(printPage.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
+    await expect(printPage.getByTestId("print-source-badge")).toContainText("Dokumen Aktif");
+    const brokenImgs = await printPage.evaluate(() => {
       const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-print-asset="1"]'));
       return imgs.filter((i) => !i.complete || i.naturalWidth === 0).length;
     });
     expect(brokenImgs).toBe(0);
     // Pastikan tabel cetak tidak tertimpa utilitas Tailwind `.grid { display: grid }`.
-    const tableDisplay = await page.evaluate(() => getComputedStyle(document.querySelector(".print-sheet table.grid")!).display);
+    const tableDisplay = await printPage.evaluate(() => getComputedStyle(document.querySelector(".print-sheet table.grid")!).display);
     expect(tableDisplay).toBe("table");
-    await shot(page, "m94-03-halaman-cetak-layar-1440.png");
+    await shot(printPage, "m94-03-halaman-cetak-layar-1440.png");
 
     // Verifikasi window.print() dipanggil tanpa klaim "Unduh PDF berhasil".
-    await page.evaluate(() => {
+    await printPage.evaluate(() => {
       (window as unknown as { __printCalled?: number }).__printCalled = 0;
       window.print = () => {
         (window as unknown as { __printCalled?: number }).__printCalled = ((window as unknown as { __printCalled?: number }).__printCalled ?? 0) + 1;
       };
     });
-    await page.getByTestId("print-trigger").click();
-    const called = await page.evaluate(() => (window as unknown as { __printCalled?: number }).__printCalled ?? 0);
+    await printPage.getByTestId("print-trigger").click();
+    const called = await printPage.evaluate(() => (window as unknown as { __printCalled?: number }).__printCalled ?? 0);
     expect(called).toBe(1);
-    await expect(page.getByTestId("print-status")).not.toContainText("Unduh PDF berhasil");
+    await expect(printPage.getByTestId("print-status")).not.toContainText("Unduh PDF berhasil");
 
     // Verifikasi @media print menyembunyikan toolbar dan menghasilkan PDF bersih (automated Chromium print-to-PDF).
-    await page.emulateMedia({ media: "print" });
-    await expect(page.getByTestId("print-toolbar")).toBeHidden();
-    await shot(page, "m94-04-halaman-cetak-printmedia.png");
-    const pdfBytes = await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", displayHeaderFooter: false });
+    await printPage.emulateMedia({ media: "print" });
+    await expect(printPage.getByTestId("print-toolbar")).toBeHidden();
+    await shot(printPage, "m94-04-halaman-cetak-printmedia.png");
+    const pdfBytes = await printPage.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", displayHeaderFooter: false });
     expect(pdfBytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     writeFileSync(path.join(EVIDENCE_SHOTS, "m94-e2e-live-peserta-portrait.pdf"), pdfBytes);
-    await page.emulateMedia({ media: "screen" });
+    await printPage.emulateMedia({ media: "screen" });
+    await printPage.close();
 
     // 4. Finalisasi Kegiatan berbasis snapshot.
     await page.goto(`${BASE}/kegiatan/${seed.activityId}`);
@@ -140,32 +146,36 @@ test.describe("M9.4 — Browser Print & Snapshot-Based Activity Archiving (E2E)"
     await expect(page.locator("body")).not.toContainText("Pelatihan M94 Browser Print E2E (Sintetis)");
     await shot(page, "m94-07-monitoring-setelah-final-1440.png");
 
-    // 6. Tab Dokumen: kegiatan FINAL keluar; Tab Arsip: tampil sebagai Arsip Snapshot!
+    // 6. Pusat Arsip (/dokumen & /dokumen?tampil=arsip): tampil sebagai Arsip Snapshot!
     await page.goto(`${BASE}/dokumen`);
-    await expect(page.locator("body")).not.toContainText("Pelatihan M94 Browser Print E2E (Sintetis)");
-    await page.goto(`${BASE}/dokumen?tampil=arsip`);
     await expect(page.getByTestId("archive-center")).toContainText("Pelatihan M94 Browser Print E2E (Sintetis)");
     await expect(page.getByTestId("archive-center")).toContainText("Arsip Snapshot");
+    await page.goto(`${BASE}/dokumen?tampil=arsip`);
+    await expect(page.getByTestId("archive-center")).toContainText("Pelatihan M94 Browser Print E2E (Sintetis)");
     await shot(page, "m94-08-tab-arsip-snapshot-1440.png");
 
-    // 7. Workspace Tab Dokumen → ArchivePanel snapshot → Cetak ulang dari Arsip Snapshot v1.
+    // 7. Workspace Tab Dokumen → ArchivePanel snapshot → Cetak ulang dari Arsip Snapshot v1 pada tab terpisah.
     await page.goto(`${BASE}/kegiatan/${seed.activityId}?tab=dokumen`);
     await expect(page.getByTestId("archive-panel")).toContainText("Arsip Snapshot");
     await shot(page, "m94-09-workspace-arsip-snapshot-1440.png");
-    await page.getByTestId("archive-print-PESERTA-v1").click();
-    await expect(page).toHaveURL(/sumber=arsip/);
-    await expect(page.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
-    await expect(page.getByTestId("print-source-badge")).toContainText("Arsip Snapshot · Versi 1");
-    await shot(page, "m94-10-halaman-cetak-arsip-v1-1440.png");
+    const [archPrintPage] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page.getByTestId("archive-print-PESERTA-v1").click(),
+    ]);
+    await archPrintPage.waitForLoadState("domcontentloaded");
+    await expect(archPrintPage).toHaveURL(/sumber=arsip/);
+    await expect(archPrintPage.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
+    await expect(archPrintPage.getByTestId("print-source-badge")).toContainText("Arsip Snapshot · Versi 1");
+    await shot(archPrintPage, "m94-10-halaman-cetak-arsip-v1-1440.png");
 
     // Verifikasi isolasi Dark Mode pada @media print (latar dokumen tetap putih, teks hitam).
-    await page.evaluate(() => document.documentElement.classList.add("dark"));
-    await page.emulateMedia({ media: "print" });
-    const bgColor = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="print-sheet"]')!).backgroundColor);
+    await archPrintPage.evaluate(() => document.documentElement.classList.add("dark"));
+    await archPrintPage.emulateMedia({ media: "print" });
+    const bgColor = await archPrintPage.evaluate(() => getComputedStyle(document.querySelector('[data-testid="print-sheet"]')!).backgroundColor);
     expect(bgColor).toBe("rgb(255, 255, 255)");
-    await shot(page, "m94-11-halaman-cetak-darkmode-printmedia.png");
-    await page.emulateMedia({ media: "screen" });
-    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await shot(archPrintPage, "m94-11-halaman-cetak-darkmode-printmedia.png");
+    await archPrintPage.emulateMedia({ media: "screen" });
+    await archPrintPage.close();
 
     // 8. Buka Kembali → Finalisasi ulang Versi 2 → Versi 1 tetap utuh & dapat dicetak ulang.
     await page.goto(`${BASE}/kegiatan/${seed.activityId}`);

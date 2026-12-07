@@ -60,6 +60,7 @@ export {
   type ResolvedPrintTemplate,
   type HistoricalVisualParity,
 } from "./infrastructure/html-template";
+export { scopePrintRouteCss } from "./infrastructure/print-route-css";
 // M9.4: Browser Print engine (dokumen aktif & cetak ulang arsip snapshot).
 export {
   loadPrintMeta,

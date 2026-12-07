@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowRight, CalendarRange, ChevronLeft, ChevronRight, FilterX, RotateCcw, Search, SearchX } from "lucide-react";
+import { Activity, ArrowRight, CalendarRange, ChevronLeft, ChevronRight, FileText, FilterX, RotateCcw, Search, SearchX } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
@@ -229,7 +229,7 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
           <h2 id="mc-list" className="text-[15px] font-semibold text-fg">
             Kegiatan
           </h2>
-          <span className="text-[12.5px] text-fg-muted">Sesi yang sedang dibuka ditampilkan lebih dulu · Kegiatan Final otomatis pindah ke Arsip Final</span>
+          <span className="text-[12.5px] text-fg-muted">Sesi yang sedang dibuka ditampilkan lebih dulu · Kegiatan Final otomatis pindah ke Arsip</span>
         </div>
         {data.items.length === 0 ? (
           activeFilters ? (
@@ -243,11 +243,11 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
               <table className="w-full min-w-[920px] table-fixed text-left text-[13px]" data-testid="mc-table">
                 <caption className="sr-only">Daftar kegiatan terpantau, halaman {data.page} dari {data.pageCount}</caption>
                 <colgroup>
-                  <col className="w-[30%]" />
+                  <col className="w-[28%]" />
+                  <col className="w-[15%]" />
+                  <col className="w-[24%]" />
+                  <col className="w-[17%]" />
                   <col className="w-[16%]" />
-                  <col className="w-[26%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[10%]" />
                 </colgroup>
                 <thead className="bg-surface-muted/70 text-[11.5px] uppercase tracking-[0.06em] text-fg-muted">
                   <tr>
@@ -282,9 +282,14 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
                         <Progress item={it} />
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")} aria-label={`Lihat monitoring ${it.name}`} data-testid="mc-open">
-                          Lihat <ArrowRight aria-hidden="true" />
-                        </Link>
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")} aria-label={`Lihat monitoring ${it.name}`} data-testid="mc-open">
+                            Lihat <ArrowRight aria-hidden="true" />
+                          </Link>
+                          <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=dokumen` : "?tab=dokumen"}`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "whitespace-nowrap border border-glass-line")} aria-label={`Buka dokumen ${it.name}`} title="Buka tab Dokumen kegiatan" data-testid="mc-docs">
+                            <FileText aria-hidden="true" /> Dokumen
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -306,9 +311,14 @@ export function MonitoringCenter({ initial, filters, categories, organizers }: {
                   </div>
                   <OpenSummary item={it} />
                   {it.openPairs ? <Progress item={it} /> : null}
-                  <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")} aria-label={`Lihat monitoring ${it.name}`}>
-                    Lihat monitoring <ArrowRight aria-hidden="true" />
-                  </Link>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=monitoring` : "?tab=monitoring"}`} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full")} aria-label={`Lihat monitoring ${it.name}`}>
+                      Monitoring <ArrowRight aria-hidden="true" />
+                    </Link>
+                    <Link prefetch={false} href={`/kegiatan/${it.id}${back ? `${back}&tab=dokumen` : "?tab=dokumen"}`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full border border-glass-line")} aria-label={`Buka dokumen ${it.name}`} data-testid="mc-docs-mobile">
+                      <FileText aria-hidden="true" /> Dokumen
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ul>

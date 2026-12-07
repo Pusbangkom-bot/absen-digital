@@ -31,7 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Dashboard", href: "/", icon: LayoutDashboard, available: true },
       { label: "Kegiatan", href: "/kegiatan", icon: CalendarRange, available: true },
       { label: "Monitoring", href: "/monitoring", icon: Activity, available: true },
-      { label: "Dokumen & Arsip", href: "/dokumen", icon: FolderArchive, available: true },
+      { label: "Arsip", href: "/dokumen", icon: FolderArchive, available: true },
     ],
   },
   {
