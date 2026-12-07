@@ -96,7 +96,7 @@ test.describe("M9.4.2 — Corrective UAT (Print Isolation, Theme Integrity, Simp
 
     // 3. WP-3 (Light Mode): Cetak Peserta pada tab terpisah → Cancel → Save as PDF → Tutup Tab → warna tetap identik.
     await page.evaluate(() => {
-      localStorage.setItem("absen-digital-theme", "light");
+      localStorage.setItem("absen-theme", "light");
       document.documentElement.classList.remove("dark");
     });
     await page.reload();
@@ -134,12 +134,10 @@ test.describe("M9.4.2 — Corrective UAT (Print Isolation, Theme Integrity, Simp
     expect(afterLight).toEqual(beforeLight);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeLight);
 
-    // 4. WP-3 (Dark Mode): Cetak Pengajar, Seminar Kit, dan Check-in berulang pada tab terpisah → ZERO perubahan warna!
-    await page.evaluate(() => {
-      localStorage.setItem("absen-digital-theme", "dark");
-      document.documentElement.classList.add("dark");
-    });
-    await page.reload();
+    // 4. WP-3 (Dark Mode): Beralih ke Mode Gelap lewat tombol UI nyata → cetak Pengajar, Seminar Kit, dan Check-in berulang pada tab terpisah → ZERO perubahan warna!
+    await page.getByRole("button", { name: "Gunakan mode gelap" }).click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
+    await page.waitForTimeout(260);
     await expect(page.getByTestId("document-panel")).toBeVisible();
     const beforeDark = await readAdminStyleSnapshot(page);
     expect(beforeDark.isDark).toBe(true);
