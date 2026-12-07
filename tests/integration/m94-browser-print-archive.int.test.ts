@@ -468,5 +468,28 @@ describe("M9.4 — Keamanan Print API & Kompatibilitas Arsip Binary Legacy", () 
       { params: Promise.resolve({ id: n.id, archiveId: legacyArchiveId }) },
     );
     expect(dlAgain.status).toBe(200);
+
+    // G2: visualParity pada cetak ulang arsip snapshot v2 menandai data & template/kop cocok.
+    const v2Id = ov2.versions[0]!.id;
+    const metaV2 = await loadPrintMeta({ activityId: n.id, source: "archive", versionId: v2Id, kind: "UMUM", orientation: "portrait" }, actor);
+    expect(metaV2.visualParity?.dataIntegrityVerified).toBe(true);
+    expect(metaV2.visualParity?.templateMatched).toBe(true);
+    expect(metaV2.visualParity?.kopMatched).toBe(true);
+    expect(metaV2.visualParity?.notices).toEqual([]);
+
+    // G1: rollback aman ke PDF_ENGINE=unavailable pada kode M9.4 tetap membaca arsip snapshot & binary tanpa galat,
+    // sementara aksi cetak gagal-tertutup HTTP 503.
+    process.env.PDF_ENGINE = "unavailable";
+    const ovUnavailable = await archiveOverview(n.id);
+    expect(ovUnavailable.pdfEngine).toBe("unavailable");
+    expect(ovUnavailable.versions.length).toBe(2);
+    const acUnavailable = await archiveCenter({});
+    expect(acUnavailable.items.some((i) => i.archiveMode === "snapshot" && i.versionId === v2Id)).toBe(true);
+    const blockedPrint = await printGET(
+      authedReq(`/api/admin/activities/${n.id}/print?mode=meta&source=archive&versionId=${v2Id}&kind=UMUM&orientation=portrait`),
+      { params: Promise.resolve({ id: n.id }) },
+    );
+    expect(blockedPrint.status).toBe(503);
+    process.env.PDF_ENGINE = "browser-print";
   });
 });

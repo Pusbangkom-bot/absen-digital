@@ -37,7 +37,7 @@ import {
   type DocumentSnapshot,
 } from "../domain/operational";
 import { loadKop } from "../infrastructure/assets";
-import { pngDataUri } from "../infrastructure/html-template";
+import { evaluateHistoricalVisualParity, pngDataUri, type HistoricalVisualParity } from "../infrastructure/html-template";
 import { inkViewBox, type ViewBox } from "../infrastructure/signature-trim";
 import {
   buildOperationalDocumentStepwise,
@@ -100,6 +100,8 @@ export type PrintMeta = {
   templateVersion: string;
   kopDataUri: string;
   kopBandSha256: string;
+  /** G2: Verifikasi kesesuaian template & hash kop historis vs runtime (khusus sumber `archive`). */
+  visualParity: HistoricalVisualParity | null;
   sections: PrintSectionSummary[];
   totalRows: number;
   totalSignatures: number;
@@ -449,6 +451,17 @@ function mapBuildError(err: unknown, activityId: string, kind: DocumentKind): ne
   throw err;
 }
 
+/** Membaca `templateVersion` historis dari arsip snapshot untuk URL stylesheet `/cetak/dokumen/style.css`. */
+export async function resolveArchiveTemplateVersion(activityId: string, versionId: string): Promise<string> {
+  const rows = await db().$queryRaw<Array<{ tv: string | null }>>`
+    SELECT "manifest"->'engine'->>'templateVersion' AS tv
+    FROM "document_archive_version"
+    WHERE "id" = ${versionId}::uuid AND "activity_id" = ${activityId}::uuid
+    LIMIT 1`;
+  const tv = rows[0]?.tv?.trim();
+  return tv && /^[a-z0-9._-]{1,64}$/i.test(tv) ? tv : SNAPSHOT_TEMPLATE_VERSION;
+}
+
 /**
  * Memuat metadata halaman cetak (kop terverifikasi, daftar bagian, jumlah baris & tanda tangan).
  * Mencatat audit `document.print_open` atau `archive.print_open` (tanpa PII, tanpa klaim PDF tersimpan).
@@ -509,6 +522,7 @@ export async function loadPrintMeta(
       templateVersion: SNAPSHOT_TEMPLATE_VERSION,
       kopDataUri,
       kopBandSha256: kop.sha256,
+      visualParity: null,
       sections,
       totalRows: built.rows,
       totalSignatures: built.signatures,
@@ -534,6 +548,13 @@ export async function loadPrintMeta(
     signatureCount: s.rows.filter((r) => !!r.signatureRef).length,
   }));
   const recommendSectionMode = built.rows > PRINT_RECOMMEND_SECTION_ROWS || built.signatures > PRINT_RECOMMEND_SECTION_SIGS;
+  const visualParity = evaluateHistoricalVisualParity({
+    recordedTemplateVersion: manifest.engine.templateVersion,
+    recordedKopBandSha256: manifest.engine.kopBandSha256,
+    recordedKopSourceSha256: manifest.engine.kopSourceSha256,
+    currentKopBandSha256: kop.sha256,
+    currentKopSourceSha256: kop.sourceSha256,
+  });
   await recordAudit({
     actorKind: "ADMIN",
     actorSessionId: actor.sessionId,
@@ -550,6 +571,10 @@ export async function loadPrintMeta(
       rows: built.rows,
       signatures: built.signatures,
       templateVersion: manifest.engine.templateVersion,
+      renderedTemplateVersion: visualParity.renderedTemplateVersion,
+      templateMatched: visualParity.templateMatched,
+      kopMatched: visualParity.kopMatched,
+      recordedKopBandSha256: manifest.engine.kopBandSha256,
       kop_sha256: kop.sourceSha256,
     },
     requestId: actor.requestId ?? null,
@@ -576,6 +601,7 @@ export async function loadPrintMeta(
     templateVersion: manifest.engine.templateVersion,
     kopDataUri,
     kopBandSha256: kop.sha256,
+    visualParity,
     sections,
     totalRows: built.rows,
     totalSignatures: built.signatures,

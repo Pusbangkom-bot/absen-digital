@@ -113,6 +113,11 @@ export function ArchiveCenter({ data, filters, pdfEngine = "local" }: { data: Ar
         </span>
       </section>
       {error ? <Notice tone="danger">{error}</Notice> : null}
+      {hasSnapshot && pdfEngine === "unavailable" ? (
+        <Notice tone="info" title="Pencetakan PDF sementara dinonaktifkan (mode unavailable)" testId="archive-center-engine-unavailable">
+          Seluruh metadata dan riwayat arsip snapshot tetap utuh dan dapat dilihat. Aktifkan kembali mode browser-print untuk mencetak ulang dokumen.
+        </Notice>
+      ) : null}
       <section className="glass relative overflow-hidden rounded-[var(--radius-card)]" aria-label="Daftar arsip final" aria-busy={pending}>
         {data.items.length === 0 ? (
           <div className="p-6">
@@ -165,13 +170,19 @@ export function ArchiveCenter({ data, filters, pdfEngine = "local" }: { data: Ar
                     ) : null}
                   </div>
                   {isSnap ? (
-                    <Link
-                      href={snapHref}
-                      className={cn(buttonVariants({ size: "sm", variant: it.state === "BERLAKU" ? "primary" : "secondary" }), "shrink-0")}
-                      data-testid="archive-center-print"
-                    >
-                      <Printer aria-hidden="true" /> Cetak / Simpan PDF
-                    </Link>
+                    pdfEngine === "unavailable" ? (
+                      <Button type="button" size="sm" variant="secondary" className="shrink-0" disabled data-testid="archive-center-print">
+                        <Printer aria-hidden="true" /> Cetak Nonaktif
+                      </Button>
+                    ) : (
+                      <Link
+                        href={snapHref}
+                        className={cn(buttonVariants({ size: "sm", variant: it.state === "BERLAKU" ? "primary" : "secondary" }), "shrink-0")}
+                        data-testid="archive-center-print"
+                      >
+                        <Printer aria-hidden="true" /> Cetak / Simpan PDF
+                      </Link>
+                    )
                   ) : it.archiveId ? (
                     <Button type="button" size="sm" variant={it.state === "BERLAKU" ? "primary" : "secondary"} className="shrink-0" onClick={() => void download(it.activityId, it.archiveId!)} loading={busy === it.archiveId} loadingLabel="Mengunduh…">
                       <Download aria-hidden="true" /> Unduh Arsip

@@ -595,6 +595,20 @@ export function BrowserPrintClient({
                   </span>
                 </p>
               ) : null}
+              {meta?.visualParity && meta.visualParity.notices.length > 0 ? (
+                <div
+                  role="status"
+                  className="mt-1 flex flex-col gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-amber-200"
+                  data-testid="print-visual-parity-notice"
+                >
+                  {meta.visualParity.notices.map((msg, idx) => (
+                    <p key={idx} className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{msg}</span>
+                    </p>
+                  ))}
+                </div>
+              ) : null}
             </div>
           )}
         </div>

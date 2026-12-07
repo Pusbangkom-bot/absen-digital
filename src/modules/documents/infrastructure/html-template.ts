@@ -84,6 +84,96 @@ td.kit .cb { flex: 0 0 auto; margin-top: 2px; }
 `;
 }
 
+export const CURRENT_PRINT_TEMPLATE_VERSION = "m9.4-browser-print-v1" as const;
+
+/**
+ * Registri immutable versi template cetak historis (G2 — Historical Template Preservation).
+ * Versi lama TIDAK BOLEH diubah/dihapus saat versi template baru ditambahkan di masa depan,
+ * agar arsip snapshot lama selalu direproduksi dengan aturan CSS historis yang sesuai.
+ */
+export const PRINT_TEMPLATE_REGISTRY: Readonly<Record<string, (orientation: Orientation) => string>> = Object.freeze({
+  "m9.4-browser-print-v1": documentPrintCss,
+});
+
+export type ResolvedPrintTemplate = {
+  css: string;
+  requestedVersion: string;
+  resolvedVersion: string;
+  knownVersion: boolean;
+};
+
+/** Menyelesaikan CSS cetak berdasarkan `templateVersion` arsip/aktif tanpa diam-diam mengabaikan versi tak dikenal. */
+export function resolvePrintTemplateCss(templateVersion: string | null | undefined, orientation: Orientation): ResolvedPrintTemplate {
+  const requested = (templateVersion ?? "").trim() || CURRENT_PRINT_TEMPLATE_VERSION;
+  const builder = Object.prototype.hasOwnProperty.call(PRINT_TEMPLATE_REGISTRY, requested) ? PRINT_TEMPLATE_REGISTRY[requested] : undefined;
+  if (builder) {
+    return { css: builder(orientation), requestedVersion: requested, resolvedVersion: requested, knownVersion: true };
+  }
+  return {
+    css: documentPrintCss(orientation),
+    requestedVersion: requested,
+    resolvedVersion: CURRENT_PRINT_TEMPLATE_VERSION,
+    knownVersion: false,
+  };
+}
+
+export type HistoricalVisualParity = {
+  /** Integritas data snapshot (manifest_sha256, daftar hadir, TTD & digest) telah terverifikasi fail-closed. */
+  dataIntegrityVerified: true;
+  recordedTemplateVersion: string;
+  renderedTemplateVersion: string;
+  templateMatched: boolean;
+  recordedKopBandSha256: string;
+  currentKopBandSha256: string;
+  recordedKopSourceSha256: string;
+  currentKopSourceSha256: string;
+  kopMatched: boolean;
+  /** Pemberitahuan eksplisit bila format cetak / aset kop historis berbeda dengan aset runtime saat ini. */
+  notices: string[];
+};
+
+/**
+ * Membedakan integritas data snapshot dengan reproduksi visual dokumen arsip (G2).
+ * Bila versi template atau hash kop surat saat ini berbeda dari saat finalisasi,
+ * sistem wajib memberi pemberitahuan eksplisit (tidak pernah diam-diam).
+ */
+export function evaluateHistoricalVisualParity(input: {
+  recordedTemplateVersion: string;
+  recordedKopBandSha256: string;
+  recordedKopSourceSha256: string;
+  currentKopBandSha256: string;
+  currentKopSourceSha256: string;
+}): HistoricalVisualParity {
+  const resolved = resolvePrintTemplateCss(input.recordedTemplateVersion, "portrait");
+  const templateMatched = resolved.knownVersion && resolved.resolvedVersion === input.recordedTemplateVersion;
+  const kopMatched =
+    input.recordedKopBandSha256 === input.currentKopBandSha256 &&
+    input.recordedKopSourceSha256 === input.currentKopSourceSha256;
+  const notices: string[] = [];
+  if (!templateMatched) {
+    notices.push(
+      `Versi template cetak arsip (${input.recordedTemplateVersion}) tidak terdaftar pada runtime saat ini; tampilan cetak memakai template ${resolved.resolvedVersion}. Integritas data snapshot dan tanda tangan tetap utuh dan terverifikasi.`,
+    );
+  }
+  if (!kopMatched) {
+    notices.push(
+      "Aset kop surat pada sistem saat ini berbeda dengan kop surat yang tercatat saat finalisasi (hash kop historis tidak sama). Integritas data kegiatan, kehadiran, dan tanda tangan tetap utuh dan terverifikasi, namun reproduksi visual kop menggunakan aset terbaru.",
+    );
+  }
+  return {
+    dataIntegrityVerified: true,
+    recordedTemplateVersion: input.recordedTemplateVersion,
+    renderedTemplateVersion: resolved.resolvedVersion,
+    templateMatched,
+    recordedKopBandSha256: input.recordedKopBandSha256,
+    currentKopBandSha256: input.currentKopBandSha256,
+    recordedKopSourceSha256: input.recordedKopSourceSha256,
+    currentKopSourceSha256: input.currentKopSourceSha256,
+    kopMatched,
+    notices,
+  };
+}
+
 function css(model: DocumentModel): string {
   return documentPrintCss(model.orientation);
 }

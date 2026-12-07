@@ -9,5 +9,6 @@ export type {
   PrintSectionsResult,
   PrintSignatureItem,
 } from "./application/print-service";
+export type { HistoricalVisualParity } from "./infrastructure/html-template";
 export type { DocumentKind } from "./domain/operational";
 export type { Orientation } from "./domain/model";

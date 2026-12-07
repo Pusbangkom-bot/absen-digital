@@ -51,12 +51,21 @@ export {
 } from "./domain/operational";
 // M6.1 (RSK-71): pemanasan aset dokumen saat server mulai.
 export { warmDocumentAssets, loadKop, KOP_BASELINE } from "./infrastructure/assets";
-export { documentPrintCss } from "./infrastructure/html-template";
+export {
+  documentPrintCss,
+  CURRENT_PRINT_TEMPLATE_VERSION,
+  PRINT_TEMPLATE_REGISTRY,
+  resolvePrintTemplateCss,
+  evaluateHistoricalVisualParity,
+  type ResolvedPrintTemplate,
+  type HistoricalVisualParity,
+} from "./infrastructure/html-template";
 // M9.4: Browser Print engine (dokumen aktif & cetak ulang arsip snapshot).
 export {
   loadPrintMeta,
   loadPrintSections,
   loadPrintSignatureBatch,
+  resolveArchiveTemplateVersion,
   PRINT_SIGNATURE_BATCH_MAX,
   PRINT_RECOMMEND_SECTION_ROWS,
   PRINT_RECOMMEND_SECTION_SIGS,

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdminPage } from "@/modules/auth/interface/server";
-import type { DocumentKind, Orientation } from "@/modules/documents";
+import { CURRENT_PRINT_TEMPLATE_VERSION, resolveArchiveTemplateVersion, type DocumentKind, type Orientation } from "@/modules/documents";
 import { pdfEngine } from "@/shared/config/deploy-target";
 import { BrowserPrintClient } from "./print-client";
 
@@ -42,10 +42,18 @@ export default async function BrowserPrintPage({
   const backHref = rawBack && /^\/(dokumen|kegiatan)(\/[\w-]+)?(\?[\w=&%.\-+]*)?$/.test(rawBack) ? rawBack : activityId ? `/kegiatan/${activityId}?tab=dokumen` : "/dokumen";
 
   const engine = pdfEngine();
+  const templateVersion =
+    source === "archive" && activityId && versionId
+      ? await resolveArchiveTemplateVersion(activityId, versionId)
+      : CURRENT_PRINT_TEMPLATE_VERSION;
 
   return (
     <>
-      <link rel="stylesheet" href={`/cetak/dokumen/style.css?orientasi=${orientation}`} precedence="print-doc" />
+      <link
+        rel="stylesheet"
+        href={`/cetak/dokumen/style.css?orientasi=${orientation}&template=${encodeURIComponent(templateVersion)}`}
+        precedence="print-doc"
+      />
       <BrowserPrintClient
         csrfToken={csrfToken}
         engine={engine}

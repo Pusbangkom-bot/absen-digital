@@ -59,6 +59,7 @@ export function ArchivePanel({ activityId, data }: { activityId: string; data: A
   if (!latest) return null;
 
   const hasSnapshot = data.versions.some((v) => v.archiveMode === "snapshot");
+  const printUnavailable = data.pdfEngine === "unavailable";
 
   async function download(doc: Doc) {
     if (busy) return;
@@ -153,14 +154,20 @@ export function ArchivePanel({ activityId, data }: { activityId: string; data: A
                     </p>
                   </div>
                 </div>
-                <Link
-                  href={snapshotPrintHref(v.id, d.kind)}
-                  className={cn(buttonVariants({ variant: primary ? "primary" : "secondary", size: "sm" }), "sm:min-w-[164px]")}
-                  aria-label={`Cetak atau simpan PDF arsip ${KIND[d.kind] ?? d.kind} ${orientation === "portrait" ? "Portrait" : "Landscape"} versi ${v.versionNo}`}
-                  data-testid={`archive-print-${d.kind}-v${v.versionNo}`}
-                >
-                  <Printer aria-hidden="true" /> Cetak / Simpan PDF
-                </Link>
+                {printUnavailable ? (
+                  <Button type="button" variant="secondary" size="sm" className="sm:min-w-[164px]" disabled data-testid={`archive-print-${d.kind}-v${v.versionNo}`}>
+                    <Printer aria-hidden="true" /> Cetak Nonaktif
+                  </Button>
+                ) : (
+                  <Link
+                    href={snapshotPrintHref(v.id, d.kind)}
+                    className={cn(buttonVariants({ variant: primary ? "primary" : "secondary", size: "sm" }), "sm:min-w-[164px]")}
+                    aria-label={`Cetak atau simpan PDF arsip ${KIND[d.kind] ?? d.kind} ${orientation === "portrait" ? "Portrait" : "Landscape"} versi ${v.versionNo}`}
+                    data-testid={`archive-print-${d.kind}-v${v.versionNo}`}
+                  >
+                    <Printer aria-hidden="true" /> Cetak / Simpan PDF
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
@@ -223,6 +230,11 @@ export function ArchivePanel({ activityId, data }: { activityId: string; data: A
         </div>
       </div>
 
+      {hasSnapshot && printUnavailable ? (
+        <Notice tone="info" title="Pencetakan PDF sementara dinonaktifkan (mode unavailable)" testId="archive-engine-unavailable">
+          Metadata, ringkasan, riwayat versi, dan snapshot arsip historis tetap utuh dan dapat dibaca. Aktifkan kembali mode browser-print untuk mencetak ulang.
+        </Notice>
+      ) : null}
       {hasSnapshot ? (
         <fieldset className="flex flex-wrap items-center gap-3">
           <legend className="sr-only">Orientasi cetak arsip</legend>

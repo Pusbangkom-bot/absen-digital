@@ -6,14 +6,20 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { canonicalJson } from "@/modules/archive/application/archive-service";
 import { computeRecordDigestsSha256, parseSnapshotManifest, SNAPSHOT_TEMPLATE_VERSION, type ArchiveManifestV2 } from "@/modules/archive/application/snapshot-archive";
-import { documentPrintCss } from "@/modules/documents/infrastructure/html-template";
+import {
+  CURRENT_PRINT_TEMPLATE_VERSION,
+  documentPrintCss,
+  evaluateHistoricalVisualParity,
+  resolvePrintTemplateCss,
+} from "@/modules/documents/infrastructure/html-template";
 import { cloudConfigProblems, DeployConfigError, finalizationRunnerEnabled, pdfEngine } from "@/shared/config/deploy-target";
 import { AppError } from "@/shared/errors";
+import { HARDENED_TABLE_POLICIES } from "../../scripts/cloud/cloud-db";
 
 const BASE_CLOUD = {
   ABSEN_DEPLOY_TARGET: "cloud",
-  APP_BASE_URL: "https://absenpusbangkom.netlify.app",
-  DATABASE_URL: "postgresql://u:p@ep-x-pooler.us-east-2.aws.neon.tech/absen_staging?sslmode=require",
+  APP_BASE_URL: "https://absen.contoh.invalid",
+  DATABASE_URL: "postgresql://u:p@db.contoh.invalid/absen_staging?sslmode=require",
   ABSEN_CLIENT_IP_HEADER: "x-nf-client-connection-ip",
 };
 
@@ -117,5 +123,69 @@ describe("M9.4 — integritas manifest snapshot & digest catatan", () => {
     }
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).code).toBe("ARCHIVE_INTEGRITY");
+  });
+});
+
+describe("M9.4 Release Gate — G2 Preservasi Template Historis & G4 Privilege Cloud", () => {
+  it("resolvePrintTemplateCss memakai registri versi historis dan menandai versi tak dikenal secara eksplisit", () => {
+    const known = resolvePrintTemplateCss("m9.4-browser-print-v1", "portrait");
+    expect(known.knownVersion).toBe(true);
+    expect(known.resolvedVersion).toBe(CURRENT_PRINT_TEMPLATE_VERSION);
+    expect(known.css).toContain("@page { size: A4 portrait; margin: 15mm; }");
+
+    const unknown = resolvePrintTemplateCss("m99-legacy-unknown-v9", "landscape");
+    expect(unknown.knownVersion).toBe(false);
+    expect(unknown.requestedVersion).toBe("m99-legacy-unknown-v9");
+    expect(unknown.resolvedVersion).toBe(CURRENT_PRINT_TEMPLATE_VERSION);
+    expect(unknown.css).toContain("@page { size: A4 landscape; margin: 15mm; }");
+  });
+
+  it("evaluateHistoricalVisualParity membedakan integritas data vs perbedaan kop/template tanpa diam-diam", () => {
+    const exact = evaluateHistoricalVisualParity({
+      recordedTemplateVersion: "m9.4-browser-print-v1",
+      recordedKopBandSha256: "a".repeat(64),
+      recordedKopSourceSha256: "b".repeat(64),
+      currentKopBandSha256: "a".repeat(64),
+      currentKopSourceSha256: "b".repeat(64),
+    });
+    expect(exact.dataIntegrityVerified).toBe(true);
+    expect(exact.templateMatched).toBe(true);
+    expect(exact.kopMatched).toBe(true);
+    expect(exact.notices).toEqual([]);
+
+    const kopChanged = evaluateHistoricalVisualParity({
+      recordedTemplateVersion: "m9.4-browser-print-v1",
+      recordedKopBandSha256: "a".repeat(64),
+      recordedKopSourceSha256: "b".repeat(64),
+      currentKopBandSha256: "c".repeat(64),
+      currentKopSourceSha256: "d".repeat(64),
+    });
+    expect(kopChanged.dataIntegrityVerified).toBe(true);
+    expect(kopChanged.templateMatched).toBe(true);
+    expect(kopChanged.kopMatched).toBe(false);
+    expect(kopChanged.notices.length).toBe(1);
+    expect(kopChanged.notices[0]).toMatch(/kop surat.*berbeda/i);
+
+    const templateUnknown = evaluateHistoricalVisualParity({
+      recordedTemplateVersion: "m9.0-old-v0",
+      recordedKopBandSha256: "a".repeat(64),
+      recordedKopSourceSha256: "b".repeat(64),
+      currentKopBandSha256: "a".repeat(64),
+      currentKopSourceSha256: "b".repeat(64),
+    });
+    expect(templateUnknown.dataIntegrityVerified).toBe(true);
+    expect(templateUnknown.templateMatched).toBe(false);
+    expect(templateUnknown.kopMatched).toBe(true);
+    expect(templateUnknown.notices.length).toBe(1);
+    expect(templateUnknown.notices[0]).toMatch(/template cetak arsip/i);
+  });
+
+  it("G4: matriks least-privilege absen_runtime existing sudah mencakup seluruh operasi finalisasi snapshot", () => {
+    const byTable = new Map(HARDENED_TABLE_POLICIES.map((p) => [p.table, p]));
+    expect(byTable.get("document_archive_version")?.allowed).toEqual(["SELECT", "INSERT"]);
+    expect(byTable.get("finalization_job")?.allowed).toEqual(["SELECT", "INSERT", "UPDATE"]);
+    expect(byTable.get("audit_log")?.allowed).toEqual(["SELECT", "INSERT"]);
+    expect(byTable.get("attendance_signature")?.allowed).toEqual(["SELECT", "INSERT"]);
+    expect(byTable.get("attendance_record")?.allowed).toEqual(["SELECT", "INSERT", "UPDATE"]);
   });
 });
