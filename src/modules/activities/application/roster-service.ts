@@ -10,7 +10,7 @@ import { db, Prisma } from "@/shared/db";
 import { administrativeSortKey, nameSortKey, SORT_KEY_VERSION, type PersonKind, type PositionLevel } from "@/shared/domain/administrative-sort";
 import { maskNip } from "@/shared/domain/nip";
 import { AppError } from "@/shared/errors";
-import { formTypesFor, type FormType, type MainFormType } from "../domain/categories";
+import { isAuxForm, type FormType, type MainFormType } from "../domain/categories";
 import { auxStatusFor, progressFor, type AttendanceProgress, type AuxRowStatus } from "./progress";
 import { assertLiveActivity, audit, bumpActivity, isUniqueViolation, lockActivity, requireReason, TX_OPTS, type Actor, type LockedActivity, type Tx } from "./common";
 
@@ -122,9 +122,9 @@ export async function snapshotFromManual(client: Tx | ReturnType<typeof db>, inp
 }
 
 async function formOf(tx: Tx, activity: LockedActivity, formType: FormType) {
-  if (!formTypesFor(activity.kind).includes(formType as MainFormType)) throw new AppError("VALIDATION_FAILED", { message: "Jenis daftar hadir tidak sesuai jenis kegiatan." });
-  const form = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: activity.id, formType } }, select: { id: true } });
-  if (!form) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan." });
+  if (isAuxForm(formType)) throw new AppError("VALIDATION_FAILED", { message: "Jenis daftar hadir tidak sesuai jenis kegiatan." });
+  const form = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: activity.id, formType } }, select: { id: true, enabled: true } });
+  if (!form || !form.enabled) throw new AppError("VALIDATION_FAILED", { message: "Daftar hadir tidak aktif atau tidak sesuai jenis kegiatan." });
   return form;
 }
 

@@ -1,5 +1,5 @@
 import { hariTanggalIndonesia, parseLocalDate, rentangWaktu, tanggalIndonesia } from "@/shared/time";
-import { trainingActivityName } from "./activity-name";
+import { fgdNarasumberActivityName, trainingActivityName } from "./activity-name";
 import { LABEL_HARI_TANGGAL, PENGAJAR_COLUMNS, PESERTA_COLUMNS } from "./build-model";
 import type { ColumnDef, DocumentModel, DocumentRow, DocumentSection, Orientation } from "./model";
 import { KIT_PDF_COLUMNS } from "@/modules/activities/client";
@@ -14,7 +14,7 @@ import { KIT_PDF_COLUMNS } from "@/modules/activities/client";
  * - Sesi dibatalkan dikecualikan; sesi belum dibuka tetap dicetak (TTD kosong).
  * - Anomali (catatan aktif tanpa baris yang sah, konflik snapshot sesi) MEMBLOKIR render — tidak disembunyikan.
  */
-export type DocumentKind = "PESERTA" | "PENGAJAR" | "UMUM" | "SEMINAR_KIT" | "CHECKIN";
+export type DocumentKind = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER" | "SEMINAR_KIT" | "CHECKIN";
 const AUX_KINDS: readonly DocumentKind[] = ["SEMINAR_KIT", "CHECKIN"];
 
 export type DocIdentity = { name: string; nip: string | null; position: string; unit: string };
@@ -204,7 +204,7 @@ function* indexRecordsSteps(snap: DocumentSnapshot): Generator<void, IndexResult
       }
       byAssignment.set(a.id, r);
     } else {
-      if ((snap.kind === "PESERTA" || AUX_KINDS.includes(snap.kind)) && e.origin === "LAINNYA") {
+      if ((snap.kind === "PESERTA" || snap.kind === "NARASUMBER" || AUX_KINDS.includes(snap.kind)) && e.origin === "LAINNYA") {
         bump("RECORD_ENTRY_NOT_PRINTABLE");
         continue;
       }
@@ -237,7 +237,7 @@ export function buildOperationalDocument(snap: DocumentSnapshot, orientation: Or
  * aplikasi memberi jeda event loop nyata di setiap titik; domain tetap murni (tanpa timer).
  */
 export function* operationalDocumentSteps(snap: DocumentSnapshot, orientation: Orientation): Generator<void, DocumentBuild, void> {
-  const expectedKind = snap.activity.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"] : ["UMUM"];
+  const expectedKind = snap.activity.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"] : ["UMUM", "NARASUMBER"];
   if (!expectedKind.includes(snap.kind)) throw new DocumentBuildError([{ code: "KIND_MISMATCH", count: 1 }]);
   const idx = yield* indexRecordsSteps(snap);
   yield;
@@ -312,7 +312,7 @@ export function* operationalDocumentSteps(snap: DocumentSnapshot, orientation: O
     const current = (snap.aux?.currentKit ?? []).map((i) => ({ label: i.label, checked: false }));
     let H = 0;
     const rows = registered.map((e, i) => {
-      const rec = idx.bySessionEntry.get(`${s.id} ${e.id}`);
+      const rec = idx.bySessionEntry.get(`${s.id}\u0000${e.id}`);
       if (rec) H++;
       const base = row(i + 1, rec ? rec.identity : e.identity, {}, rec);
       if (!isKit) return base;
@@ -339,7 +339,9 @@ export function* operationalDocumentSteps(snap: DocumentSnapshot, orientation: O
     });
   } else {
     if (snap.activity.mode === "SEKALI" && sessions.length !== 1) throw new DocumentBuildError([{ code: "SEKALI_SESSION_COUNT", count: sessions.length }]);
-    const others = snap.entries.filter((e) => e.status === "ACTIVE" && e.origin === "LAINNYA").sort((a, b) => a.nameOrder - b.nameOrder);
+    const isNarasumber = snap.kind === "NARASUMBER";
+    const others = isNarasumber ? [] : snap.entries.filter((e) => e.status === "ACTIVE" && e.origin === "LAINNYA").sort((a, b) => a.nameOrder - b.nameOrder);
+    const activityName = isNarasumber ? fgdNarasumberActivityName(snap.activity.name) : snap.activity.name.trim().replace(/\s+/g, " ");
     for (const s of sessions) {
       let H = 0;
       const rows = registered.map((e, i) => {
@@ -358,7 +360,7 @@ export function* operationalDocumentSteps(snap: DocumentSnapshot, orientation: O
       sections.push({
         key: s.id,
         identity: [
-          { label: "Nama Kegiatan", value: snap.activity.name.trim().replace(/\s+/g, " ") },
+          { label: "Nama Kegiatan", value: activityName },
           { label: "Penyelenggara", value: organizer },
           { label: LABEL_HARI_TANGGAL, value: hariTanggalRentang(s.date, s.endDate) },
           { label: "Waktu", value: rentangWaktu(s.start, s.end) },
@@ -369,7 +371,7 @@ export function* operationalDocumentSteps(snap: DocumentSnapshot, orientation: O
       yield;
     }
   }
-  const variant = snap.kind === "PESERTA" ? "PESERTA_PELATIHAN" : snap.kind === "PENGAJAR" ? "PENGAJAR_PELATIHAN" : snap.kind === "UMUM" ? "NONPELATIHAN" : snap.kind;
+  const variant = snap.kind === "PESERTA" ? "PESERTA_PELATIHAN" : snap.kind === "PENGAJAR" ? "PENGAJAR_PELATIHAN" : snap.kind === "UMUM" ? "NONPELATIHAN" : snap.kind === "NARASUMBER" ? "NARASUMBER_FGD" : snap.kind;
   return {
     model: { variant, orientation, sections },
     tally,

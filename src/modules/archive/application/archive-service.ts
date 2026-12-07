@@ -64,7 +64,7 @@ export function canonicalJson(v: unknown): string {
   return JSON.stringify(v);
 }
 
-const KIND_FILE: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar-Hadir", SEMINAR_KIT: "Seminar-Kit", CHECKIN: "Check-in" };
+const KIND_FILE: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar-Hadir", NARASUMBER: "Narasumber", SEMINAR_KIT: "Seminar-Kit", CHECKIN: "Check-in" };
 
 function stateOf(versionNo: number, latest: number, activityFinal: boolean, finalVersionNo: number | null): ArchiveVersionState {
   if (versionNo < latest) return "DIGANTIKAN";
@@ -114,7 +114,7 @@ export async function archiveOverview(activityId: string, opts: { includeDeleted
     ORDER BY "version_no" DESC`;
   const docs = versions.length ? await db().documentArchive.findMany({ where: { activityId }, select: { id: true, versionId: true, kind: true, orientation: true, sha256: true, byteSize: true, pageCount: true, rowCount: true, signatureCount: true } }) : [];
   const latest = versions[0]?.version_no ?? 0;
-  const order = (k: string) => ["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"].indexOf(k);
+  const order = (k: string) => ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"].indexOf(k);
   return {
     activityId,
     status: a.status,
@@ -196,7 +196,7 @@ export type ArchiveCenterItem = {
 export type ArchiveCenterResult = { items: ArchiveCenterItem[]; total: number; page: number; pageCount: number };
 
 export async function archiveCenter(query: ArchiveCenterQuery): Promise<ArchiveCenterResult> {
-  const validKind = query.kind && ["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"].includes(query.kind) ? query.kind : null;
+  const validKind = query.kind && ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"].includes(query.kind) ? query.kind : null;
   const validOrientation = query.orientation === "portrait" || query.orientation === "landscape" ? query.orientation : null;
   const q = String(query.q ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
   let ids: string[] | null = null;
@@ -267,7 +267,7 @@ export async function archiveCenter(query: ArchiveCenterQuery): Promise<ArchiveC
   const actById = new Map(acts.map((a) => [a.id, a]));
   const verById = new Map(versionRows.map((v) => [v.id, v]));
   const latestByActivity = new Map(maxVersions.map((m) => [m.activityId, m._max.versionNo ?? 0]));
-  const order = (k: string) => ["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"].indexOf(k);
+  const order = (k: string) => ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"].indexOf(k);
 
   let items: ArchiveCenterItem[] = [];
 

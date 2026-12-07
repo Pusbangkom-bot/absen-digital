@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 const action = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("create"), formType: z.enum(["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"]), sessionId: z.string().uuid(), rosterEntryId: z.string().uuid(), reason: z.string().max(600), validHours: z.union([z.literal(1), z.literal(6), z.literal(12), z.literal(24)]) }).strict(),
+  z.object({ action: z.literal("create"), formType: z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"]), sessionId: z.string().uuid(), rosterEntryId: z.string().uuid(), reason: z.string().max(600), validHours: z.union([z.literal(1), z.literal(6), z.literal(12), z.literal(24)]) }).strict(),
   z.object({ action: z.literal("revoke"), grantId: z.string().uuid(), reason: z.string().max(600) }).strict(),
 ]);
 

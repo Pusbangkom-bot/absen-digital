@@ -76,7 +76,9 @@ export function GateHistoryDialog({ activityId, sessionId, onOpenChange }: { act
           </p>
           {data.forms.map((f) => (
             <section key={f.formId} className="flex flex-col gap-2.5" aria-label={`Riwayat ${FORM_LABEL[f.formType]}`}>
-              <h3 className="text-[13.5px] font-semibold text-fg">{f.formType === "UMUM" ? "Daftar Hadir" : FORM_LABEL[f.formType]}</h3>
+              <h3 className="text-[13.5px] font-semibold text-fg">
+                {f.formType === "UMUM" ? (data.forms.some((x) => x.formType === "NARASUMBER") ? "Peserta" : "Daftar Hadir") : FORM_LABEL[f.formType]}
+              </h3>
               <dl className="grid gap-2 rounded-[12px] border border-glass-line bg-surface/55 p-3 text-[12.5px] sm:grid-cols-2">
                 <div className="flex flex-col gap-0.5">
                   <dt className="text-fg-muted">Status efektif saat ini</dt>

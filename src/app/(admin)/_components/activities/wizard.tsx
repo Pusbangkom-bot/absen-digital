@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import type { AuxFormSummary } from "@/modules/activities/client";
-import { CATEGORIES, formTypesFor, type ActivityKind, type CategoryCode } from "@/modules/activities/client";
+import { CATEGORIES, type ActivityKind, type CategoryCode } from "@/modules/activities/client";
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { cn } from "@/shared/ui/cn";
 import { ConfirmDialog } from "@/shared/ui/dialog";
@@ -36,8 +36,10 @@ export type ActivityDetail = {
   wizardStep: number;
   version: number;
   updatedAt: string;
-  forms: Array<{ id: string; type: "PESERTA" | "PENGAJAR" | "UMUM"; openBeforeMin: number; closeAfterMin: number; version: number }>;
-  counts: { participants: number; teachers: number; sessions: number; cancelledSessions: number; others: number };
+  forms: Array<{ id: string; type: "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER"; openBeforeMin: number; closeAfterMin: number; version: number }>;
+  counts: { participants: number; teachers: number; speakers: number; sessions: number; cancelledSessions: number; others: number };
+  /** M9.4.1: status daftar hadir Narasumber khusus kategori FGD. */
+  narasumber: { supported: boolean; enabled: boolean; formId: string | null; count: number; activeRecords: number; hasEvidence: boolean };
   timeLabel: "TERJADWAL" | "BERLANGSUNG" | "SELESAI" | null;
   /** M6.1: form pendukung (Seminar Kit / Check-in). */
   auxForms?: AuxFormSummary[];
@@ -299,7 +301,7 @@ export function ActivityWizard({ initial, organizers }: { initial: ActivityDetai
             ) : null}
           </div>
         </div>
-        <Stepper step={step} canNavigate={!!id && !!info.name && !!info.startDate} onGo={(s) => void go(s)} training={training} />
+        <Stepper step={step} canNavigate={!!id && !!info.name && !!info.startDate} onGo={(s) => void go(s)} training={training} hasNarasumber={!!activity?.narasumber.enabled} />
       </section>
 
       {step === 1 ? (
@@ -341,7 +343,11 @@ export function ActivityWizard({ initial, organizers }: { initial: ActivityDetai
             <FieldError id={`${ids}-cat-err`}>{errors.category}</FieldError>
             {activity ? (
               <Notice tone="info">
-                {activity.kind === "PELATIHAN" ? "Pelatihan: 2 daftar hadir — Peserta dan Pengajar. Masing-masing satu QR tetap untuk semua sesi." : "Nonpelatihan: 1 daftar hadir, satu kali untuk seluruh kegiatan atau satu kali per hari. Satu QR."}
+                {activity.kind === "PELATIHAN"
+                  ? "Pelatihan: 2 daftar hadir — Peserta dan Pengajar. Masing-masing satu QR tetap untuk semua sesi."
+                  : activity.category.code === "FGD"
+                    ? "FGD: mendukung Daftar Hadir Peserta dan Daftar Hadir Narasumber terpisah (aktif secara default, dapat dinonaktifkan bila tidak diperlukan). Masing-masing satu QR tetap."
+                    : "Nonpelatihan: 1 daftar hadir, satu kali untuk seluruh kegiatan atau satu kali per hari. Satu QR."}
                 {activity.category.code === "LAINNYA" ? " “Kegiatan Lainnya” adalah jenis kegiatan; berbeda dari pilihan “Peserta Lainnya” (peserta tambahan) pada pengaturan absensi." : ""}
               </Notice>
             ) : (
@@ -424,7 +430,41 @@ export function ActivityWizard({ initial, organizers }: { initial: ActivityDetai
       ) : null}
 
       {step === 2 && id && activity ? (
-        <RosterPanel key={`p-${childKey}`} activityId={id} formType={training ? "PESERTA" : "UMUM"} published={false} noun="peserta" title="2. Daftar Peserta" onChanged={onChildChange} />
+        <div className="flex flex-col gap-5">
+          {activity.narasumber.supported ? (
+            <NarasumberToggle
+              activityId={id}
+              enabled={activity.narasumber.enabled}
+              hasEvidence={activity.narasumber.hasEvidence}
+              getVersion={getVersion}
+              onSaved={(v) => {
+                versionRef.current = v;
+                void reload();
+                setChildKey((x) => x + 1);
+              }}
+            />
+          ) : null}
+          <RosterPanel
+            key={`p-${childKey}`}
+            activityId={id}
+            formType={training ? "PESERTA" : "UMUM"}
+            published={false}
+            noun="peserta"
+            title={activity.narasumber.supported ? "2. Daftar Peserta FGD" : "2. Daftar Peserta"}
+            onChanged={onChildChange}
+          />
+          {activity.narasumber.supported && activity.narasumber.enabled ? (
+            <RosterPanel
+              key={`ns-${childKey}`}
+              activityId={id}
+              formType="NARASUMBER"
+              published={false}
+              noun="narasumber"
+              title="Daftar Narasumber FGD"
+              onChanged={onChildChange}
+            />
+          ) : null}
+        </div>
       ) : null}
       {step === 2 && activity && !training ? (
         <Notice>Nonpelatihan boleh melanjutkan tanpa peserta awal. Publikasi hanya bila ada minimal satu peserta atau pilihan “Lainnya” diaktifkan (langkah 4).</Notice>
@@ -546,7 +586,7 @@ function SaveIndicator({ state, hasDraft, onRetry, onReload }: { state: SaveStat
   );
 }
 
-function Stepper({ step, canNavigate, onGo, training }: { step: number; canNavigate: boolean; onGo: (s: number) => void; training: boolean }) {
+function Stepper({ step, canNavigate, onGo, training, hasNarasumber }: { step: number; canNavigate: boolean; onGo: (s: number) => void; training: boolean; hasNarasumber: boolean }) {
   return (
     <ol className="mt-5 hidden grid-cols-5 gap-2 sm:grid" aria-label="Langkah pembuatan kegiatan">
       {STEPS.map((label, i) => {
@@ -565,13 +605,72 @@ function Stepper({ step, canNavigate, onGo, training }: { step: number; canNavig
               )}
             >
               <span className={cn("tabular flex size-6 shrink-0 items-center justify-center rounded-full border text-[11.5px]", state === "done" ? "border-success/50 text-success" : "border-accent/50")}>{state === "done" ? <Check className="size-3.5" aria-hidden="true" /> : n}</span>
-              <span className="truncate">{n === 3 ? (training ? "Jadwal & Pengajar" : "Jadwal") : label}</span>
+              <span className="truncate">{n === 2 && hasNarasumber ? "Peserta & Narasumber" : n === 3 ? (training ? "Jadwal & Pengajar" : "Jadwal") : label}</span>
               <span className="sr-only">{state === "done" ? " (selesai)" : state === "current" ? " (langkah aktif)" : ""}</span>
             </button>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+function NarasumberToggle({
+  activityId,
+  enabled,
+  hasEvidence,
+  getVersion,
+  onSaved,
+}: {
+  activityId: string;
+  enabled: boolean;
+  hasEvidence: boolean;
+  getVersion: () => number;
+  onSaved: (v: number) => void;
+}) {
+  const api = useAdminApi();
+  const [pending, setPending] = React.useState<boolean | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const on = pending ?? enabled;
+  async function toggle(v: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setPending(v);
+    const r = await api<{ version: number; enabled: boolean }>(`/api/admin/activities/${activityId}`, {
+      method: "POST",
+      body: { action: "narasumber", version: getVersion(), enabled: v },
+    });
+    setBusy(false);
+    setPending(null);
+    if (!r.ok) {
+      return setError(r.message);
+    }
+    setError(null);
+    onSaved(r.data.version);
+  }
+  return (
+    <section className="glass flex flex-col gap-2 rounded-[var(--radius-card)] p-4 sm:p-5" data-testid="narasumber-toggle">
+      <label className="flex items-start gap-3 text-[13.5px]">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={busy || (on && hasEvidence)}
+          onChange={(e) => void toggle(e.target.checked)}
+          className="mt-0.5 size-4 accent-[var(--accent)]"
+          data-testid="narasumber-toggle-checkbox"
+        />
+        <span>
+          <span className="font-medium text-fg">Aktifkan Daftar Hadir Narasumber (FGD)</span>
+          <span className="block text-fg-muted">
+            {on && hasEvidence
+              ? "Daftar hadir Narasumber sudah memiliki catatan kehadiran sehingga tidak dapat dinonaktifkan."
+              : "QR Code, daftar nama, monitoring, dokumen, dan arsip Narasumber dikelola terpisah dari Peserta. Dapat dinonaktifkan apabila FGD tidak memerlukan daftar hadir narasumber."}
+          </span>
+        </span>
+      </label>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+    </section>
   );
 }
 
@@ -686,8 +785,9 @@ function ReviewStep({ activity, versionRef, onEdit, onReload }: { activity: Acti
         <dl className="mt-3 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4" data-testid="review-counts">
           <div><dt className="text-fg-muted">Peserta</dt><dd className="tabular font-semibold text-fg">{nf.format(activity.counts.participants)}</dd></div>
           {training ? <div><dt className="text-fg-muted">Pengajar terdaftar</dt><dd className="tabular font-semibold text-fg">{nf.format(activity.counts.teachers)}</dd></div> : null}
+          {!training && activity.narasumber.enabled ? <div><dt className="text-fg-muted">Narasumber terdaftar</dt><dd className="tabular font-semibold text-fg">{nf.format(activity.counts.speakers)}</dd></div> : null}
           <div><dt className="text-fg-muted">Sesi</dt><dd className="tabular font-semibold text-fg">{nf.format(activity.counts.sessions)}</dd></div>
-          <div><dt className="text-fg-muted">Daftar hadir</dt><dd className="tabular font-semibold text-fg">{formTypesFor(activity.kind).length}</dd></div>
+          <div><dt className="text-fg-muted">Daftar hadir</dt><dd className="tabular font-semibold text-fg">{activity.forms.length}</dd></div>
         </dl>
       </div>
       <ul className="flex flex-wrap gap-2" aria-label="Kelengkapan bagian">

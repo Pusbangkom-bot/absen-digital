@@ -22,7 +22,7 @@ export function GET(req: Request, ctx: Ctx) {
     if (!parsed.success) throw new AppError("VALIDATION_FAILED");
     if (params.get("format") === "png") {
       const png = await formQrPngFile(id, parsed.data);
-      const label = { PENGAJAR: "Daftar-Hadir-Pengajar", PESERTA: "Daftar-Hadir-Peserta", UMUM: "Daftar-Hadir", SEMINAR_KIT: "Seminar-Kit", CHECKIN: "Check-in" }[parsed.data];
+      const label = { PENGAJAR: "Daftar-Hadir-Pengajar", PESERTA: "Daftar-Hadir-Peserta", UMUM: "Daftar-Hadir", NARASUMBER: "Daftar-Hadir-Narasumber", SEMINAR_KIT: "Seminar-Kit", CHECKIN: "Check-in" }[parsed.data];
       return new NextResponse(new Uint8Array(png), {
         headers: { "Content-Type": "image/png", "Content-Disposition": `attachment; filename="QR-${label}.png"`, "X-Content-Type-Options": "nosniff" },
       });

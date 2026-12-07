@@ -70,7 +70,7 @@ export async function createGrant(
   const created = await db().$transaction(async (tx) => {
     await lockLive(tx, activityId);
     const form = await tx.attendanceForm.findFirst({ where: { activityId, formType: input.formType as never }, select: { id: true, formType: true, enabled: true } });
-    if (!form || (isAuxForm(form.formType) && !form.enabled)) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan pada kegiatan ini." });
+    if (!form || !form.enabled) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan pada kegiatan ini." });
     const s = await tx.session.findFirst({ where: { id: input.sessionId, activityId, status: "ACTIVE", auxFormId: isAuxForm(form.formType) ? form.id : null }, select: { id: true } });
     if (!s) throw new AppError("NOT_FOUND", { message: "Sesi tidak ditemukan atau dibatalkan." });
     const rosterForm = isAuxForm(form.formType) ? await tx.attendanceForm.findFirst({ where: { activityId, formType: "PESERTA" }, select: { id: true } }) : form;
@@ -136,7 +136,7 @@ export type CorrectionState = {
   kit: { versionId: string; items: Array<{ id: string; label: string }> } | null;
 };
 
-const TITLE: Record<string, string> = { PESERTA: "Daftar Hadir Peserta", PENGAJAR: "Daftar Hadir Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: "Penerimaan Seminar Kit", CHECKIN: "Check-in Bungalow/Wisma" };
+const TITLE: Record<string, string> = { PESERTA: "Daftar Hadir Peserta", PENGAJAR: "Daftar Hadir Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Daftar Hadir Narasumber", SEMINAR_KIT: "Penerimaan Seminar Kit", CHECKIN: "Check-in Bungalow/Wisma" };
 
 async function resolve(token: unknown) {
   if (!tokenShapeOk(token)) throw new AppError("GRANT_UNAVAILABLE");

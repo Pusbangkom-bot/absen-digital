@@ -371,6 +371,8 @@ enum FormType {
   SEMINAR_KIT
   /// M6.1 (DEC-153): Check-in Bungalow/Wisma — hanya pelatihan, opsional.
   CHECKIN
+  /// M9.4.1: Daftar Hadir Narasumber — hanya kegiatan kategori FGD (nonpelatihan), aktif default dan dapat dinonaktifkan.
+  NARASUMBER
 
   @@map("form_type")
 }

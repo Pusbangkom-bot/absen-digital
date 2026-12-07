@@ -28,7 +28,7 @@ export type SessionView = {
   cancelReason: string | null;
   version: number;
   teachers: Array<{ assignmentId: string; rosterEntryId: string; name: string; position: number; addedAfterPublish: boolean }>;
-  gates: Array<{ formId: string; formType: "PESERTA" | "PENGAJAR" | "UMUM"; state: "TIDAK_AKTIF" | "FINAL" | "DIBATALKAN" | "BELUM_DIBUKA" | "TERBUKA" | "DITUTUP"; manual: boolean; mode: "IKUTI_JADWAL" | "PAKSA_BUKA" | "PAKSA_TUTUP"; openAt: string; closeAt: string; reopenedPast: boolean }>;
+  gates: Array<{ formId: string; formType: "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER"; state: "TIDAK_AKTIF" | "FINAL" | "DIBATALKAN" | "BELUM_DIBUKA" | "TERBUKA" | "DITUTUP"; manual: boolean; mode: "IKUTI_JADWAL" | "PAKSA_BUKA" | "PAKSA_TUTUP"; openAt: string; closeAt: string; reopenedPast: boolean }>;
   policies: Array<{ formId: string; formType: string; mode: string; openBeforeMin: number | null; closeAfterMin: number | null; reason: string | null }>;
 };
 

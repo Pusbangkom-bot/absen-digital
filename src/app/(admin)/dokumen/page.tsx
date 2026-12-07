@@ -22,7 +22,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const engine = pdfEngine();
   if (s("tampil") === "arsip") {
-    const af = { q: s("q").slice(0, 100), jenis: ["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"].includes(s("jenis")) ? s("jenis") : "", orientasi: ["portrait", "landscape"].includes(s("orientasi")) ? s("orientasi") : "", status: ["BERLAKU", "LAMA"].includes(s("status")) ? s("status") : "" };
+    const af = { q: s("q").slice(0, 100), jenis: ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"].includes(s("jenis")) ? s("jenis") : "", orientasi: ["portrait", "landscape"].includes(s("orientasi")) ? s("orientasi") : "", status: ["BERLAKU", "LAMA"].includes(s("status")) ? s("status") : "" };
     const data = await archiveCenter({ q: af.q || null, kind: af.jenis || null, orientation: af.orientasi || null, state: (af.status || null) as "BERLAKU" | "LAMA" | null, page: Number(s("hal")) || 1 });
     return (
       <Suspense>

@@ -6,8 +6,8 @@
  * Kategori lama tetap ada di DB (nonaktif, `legacy_target_code`) agar kegiatan lama tidak ditulis ulang.
  */
 export type ActivityKind = "PELATIHAN" | "NONPELATIHAN";
-/** Daftar hadir utama (M3) — penentu sesi pembelajaran & progres. */
-export type MainFormType = "PESERTA" | "PENGAJAR" | "UMUM";
+/** Daftar hadir utama (M3 + M9.4.1 FGD Narasumber) — penentu sesi & progres. */
+export type MainFormType = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER";
 /** M6.1 (DEC-153): administrasi pendukung pelatihan, opsional; tidak pernah masuk penyebut pembelajaran. */
 export type AuxFormType = "SEMINAR_KIT" | "CHECKIN";
 export type FormType = MainFormType | AuxFormType;
@@ -85,15 +85,18 @@ export function categoryByCode(code: string): (typeof CATEGORIES)[number] | unde
   return CATEGORIES.find((c) => c.code === code);
 }
 
-/** Struktur daftar hadir per jenis: pelatihan tepat PESERTA + PENGAJAR; nonpelatihan tepat UMUM. */
-export function formTypesFor(kind: ActivityKind): MainFormType[] {
-  return kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR"] : ["UMUM"];
+/** Struktur daftar hadir per jenis: pelatihan PESERTA + PENGAJAR; FGD baru UMUM + NARASUMBER; nonpelatihan lain UMUM. */
+export function formTypesFor(kind: ActivityKind, categoryCode?: string | null): MainFormType[] {
+  if (kind === "PELATIHAN") return ["PESERTA", "PENGAJAR"];
+  if (categoryCode === "FGD") return ["UMUM", "NARASUMBER"];
+  return ["UMUM"];
 }
 
 export const FORM_LABEL: Record<FormType, string> = {
   PESERTA: "Peserta",
   PENGAJAR: "Pengajar",
   UMUM: "Daftar Hadir",
+  NARASUMBER: "Narasumber",
   SEMINAR_KIT: "Seminar Kit",
   CHECKIN: "Check-in",
 };
@@ -105,8 +108,10 @@ export const AUX_FORM_TITLE: Record<AuxFormType, string> = {
 };
 
 /** Label daftar hadir lengkap (tanpa "Pelatihan" ganda — prefix PDF ditangani M6). */
-export function formTitle(kind: ActivityKind, type: FormType): string {
+export function formTitle(kind: ActivityKind, type: FormType, categoryCode?: string | null): string {
   if (isAuxForm(type)) return AUX_FORM_TITLE[type];
+  if (type === "NARASUMBER") return "Narasumber FGD";
   if (kind === "PELATIHAN") return type === "PENGAJAR" ? "Pengajar Pelatihan" : "Peserta Pelatihan";
+  if (categoryCode === "FGD") return "Peserta FGD";
   return "Daftar Hadir Kegiatan";
 }

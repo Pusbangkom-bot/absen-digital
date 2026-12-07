@@ -1,7 +1,7 @@
 /**
  * DocumentModel netral (docs/07 §3). Renderer hanya memetakan model ini ke HTML.
  */
-export type DocumentVariant = "PESERTA_PELATIHAN" | "PENGAJAR_PELATIHAN" | "NONPELATIHAN" | "SEMINAR_KIT" | "CHECKIN";
+export type DocumentVariant = "PESERTA_PELATIHAN" | "PENGAJAR_PELATIHAN" | "NONPELATIHAN" | "NARASUMBER_FGD" | "SEMINAR_KIT" | "CHECKIN";
 export type Orientation = "portrait" | "landscape";
 
 export type ColumnKey =

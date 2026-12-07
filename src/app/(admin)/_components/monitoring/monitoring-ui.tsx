@@ -178,7 +178,7 @@ export function Legend() {
 }
 
 export function FormLabel(t: string): string {
-  return t === "PESERTA" ? "Peserta" : t === "PENGAJAR" ? "Pengajar" : t === "SEMINAR_KIT" ? "Seminar Kit" : t === "CHECKIN" ? "Check-in" : "Daftar Hadir";
+  return t === "PESERTA" ? "Peserta" : t === "PENGAJAR" ? "Pengajar" : t === "NARASUMBER" ? "Narasumber" : t === "SEMINAR_KIT" ? "Seminar Kit" : t === "CHECKIN" ? "Check-in" : "Daftar Hadir";
 }
 
 export function Segmented<T extends string>({ label, value, options, onChange, testId }: { label: string; value: T; options: Array<{ value: T; label: string; disabled?: boolean }>; onChange: (v: T) => void; testId?: string }) {

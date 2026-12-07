@@ -16,7 +16,7 @@ import { auxKitOverLimit } from "./aux-service";
 import { audit, dbNow, LIVE, requireReason, TX_OPTS, type Actor, type Tx } from "./common";
 import { recordGateEvent } from "./gate-history";
 
-export type DocKind = "PESERTA" | "PENGAJAR" | "UMUM" | "SEMINAR_KIT" | "CHECKIN";
+export type DocKind = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER" | "SEMINAR_KIT" | "CHECKIN";
 export type ReadinessBlocker = { code: string; message: string; tab: "jadwal" | "absensi" | "monitoring" | "pengaturan" | "dokumen" | null };
 export type FormSummary = { formType: DocKind; label: string; expected: number; filled: number; others: number; sessions: number };
 export type FinalizationReadiness = {
@@ -31,7 +31,7 @@ export type FinalizationReadiness = {
   asOf: string;
 };
 
-const LABEL: Record<DocKind, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: AUX_FORM_TITLE.SEMINAR_KIT, CHECKIN: AUX_FORM_TITLE.CHECKIN };
+const LABEL: Record<DocKind, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Narasumber", SEMINAR_KIT: AUX_FORM_TITLE.SEMINAR_KIT, CHECKIN: AUX_FORM_TITLE.CHECKIN };
 const ACTIVE_JOB = { in: ["QUEUED", "RUNNING", "VERIFYING"] as Array<"QUEUED" | "RUNNING" | "VERIFYING"> };
 
 type Client = Tx | ReturnType<typeof db>;
@@ -49,9 +49,15 @@ export async function finalizationReadiness(id: string, client: Client = db()): 
   if (a.documentsClearedAt) push("CLEARED", "Dokumen kegiatan sudah dibersihkan.", "dokumen");
 
   const forms = await client.attendanceForm.findMany({ where: { activityId: id }, select: { id: true, formType: true, enabled: true, location: true, openBeforeMin: true, closeAfterMin: true } });
-  const main = forms.filter((f) => !isAuxForm(f.formType));
+  const main = forms.filter((f) => !isAuxForm(f.formType) && f.enabled);
   const aux = forms.filter((f) => isAuxForm(f.formType) && f.enabled);
-  const kinds: DocKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", ...(["SEMINAR_KIT", "CHECKIN"] as const).filter((k) => aux.some((f) => f.formType === k))] : ["UMUM"];
+  const hasEnabledSpeaker = main.some((f) => f.formType === "NARASUMBER");
+  const kinds: DocKind[] =
+    a.kind === "PELATIHAN"
+      ? ["PESERTA", "PENGAJAR", ...(["SEMINAR_KIT", "CHECKIN"] as const).filter((k) => aux.some((f) => f.formType === k))]
+      : hasEnabledSpeaker
+        ? ["UMUM", "NARASUMBER"]
+        : ["UMUM"];
 
   const sessions = await client.session.findMany({
     where: { activityId: id },
@@ -165,7 +171,7 @@ export async function reopenActivity(id: string, version: number, reason: string
     let closed = 0;
     const gateReason = "Kegiatan dibuka kembali dari final — ditutup sampai dibuka secara eksplisit";
     for (const s of sessions) {
-      const targets = s.auxFormId ? forms.filter((f) => f.id === s.auxFormId) : forms.filter((f) => !isAuxForm(f.formType));
+      const targets = s.auxFormId ? forms.filter((f) => f.id === s.auxFormId) : forms.filter((f) => !isAuxForm(f.formType) && f.enabled);
       for (const f of targets) {
         const existing = await tx.sessionFormPolicy.findUnique({ where: { sessionId_formId: { sessionId: s.id, formId: f.id } } });
         if (existing?.mode === "PAKSA_TUTUP") continue;

@@ -56,6 +56,8 @@ export type SnapshotDocSummary = {
 export type SnapshotActivitySummary = {
   participants: number;
   teachers: number;
+  /** M9.4.1: jumlah narasumber aktif pada FGD (opsional agar kompatibel dengan manifest snapshot M9.4). */
+  speakers?: number;
   sessions: number;
   activeRecords: number;
   voidedRecords: number;
@@ -157,11 +159,12 @@ async function collectKindSnapshot(
   kind: DocumentKind,
 ): Promise<{ frozen: FrozenKindSnapshot; docSummary: SnapshotDocSummary }> {
   const aux = isAuxKind(kind);
+  const optional = aux || kind === "NARASUMBER";
   const form = await tx.attendanceForm.findFirst({
-    where: { activityId: activity.id, formType: kind, ...(aux ? { enabled: true } : {}) },
+    where: { activityId: activity.id, formType: kind, ...(optional ? { enabled: true } : {}) },
     select: { id: true, location: true },
   });
-  if (!form) throw new AppError(aux ? "DOCUMENT_UNAVAILABLE" : "NOT_FOUND", { message: aux ? "Form pendukung tidak aktif pada kegiatan ini." : "Daftar hadir tidak ditemukan." });
+  if (!form) throw new AppError(optional ? "DOCUMENT_UNAVAILABLE" : "NOT_FOUND", { message: kind === "NARASUMBER" ? "Daftar hadir Narasumber tidak aktif pada kegiatan ini." : aux ? "Form pendukung tidak aktif pada kegiatan ini." : "Daftar hadir tidak ditemukan." });
   const rosterForm = aux ? await tx.attendanceForm.findFirst({ where: { activityId: activity.id, formType: "PESERTA" }, select: { id: true } }) : form;
   if (!rosterForm) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan." });
   if (kind === "CHECKIN" && !form.location) throw new AppError("DOCUMENT_UNAVAILABLE", { message: "Lokasi check-in belum diisi." });
@@ -450,6 +453,7 @@ export async function finalizeActivitySnapshot(
           summary: {
             participants: actRow.kind === "PELATIHAN" ? rc("PESERTA") : rc("UMUM"),
             teachers: rc("PENGAJAR"),
+            ...(readiness.kinds.includes("NARASUMBER") ? { speakers: rc("NARASUMBER") } : {}),
             sessions: activeSessionCount,
             activeRecords: activeCount,
             voidedRecords: voidedRows.length,

@@ -12,7 +12,7 @@ import { ClearSignatureButton, SignatureField, type SignatureHandle } from "./si
 type Session = { id: string; date: string; endDate: string; dateLabel: string; endDateLabel: string | null; start: string; end: string; title: string | null };
 type Status = "TERBUKA" | "BELUM_DIBUKA" | "DITUTUP" | "FINAL" | "TIDAK_ADA_SESI";
 export type PublicStateView = {
-  form: { ref: string; type: "PESERTA" | "PENGAJAR" | "UMUM" | "SEMINAR_KIT" | "CHECKIN"; kind: "PELATIHAN" | "NONPELATIHAN"; title: string; activityName: string; organizerName: string | null; allowOther: boolean; location?: string | null; trial?: boolean };
+  form: { ref: string; type: "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER" | "SEMINAR_KIT" | "CHECKIN"; kind: "PELATIHAN" | "NONPELATIHAN"; title: string; activityName: string; organizerName: string | null; allowOther: boolean; location?: string | null; trial?: boolean };
   status: Status;
   sessions: Session[];
   nextOpen: { dateLabel: string; time: string } | null;
@@ -399,7 +399,7 @@ export function PublicAttendance({ token, initial }: { token: string; initial: P
 
   const pending = phase.t === "pending";
   const entryIdentity = selection?.kind === "entry" ? selection.identity : null;
-  const personLabel = formType === "PENGAJAR" ? "Nama pengajar" : "Nama peserta";
+  const personLabel = formType === "PENGAJAR" ? "Nama pengajar" : formType === "NARASUMBER" ? "Nama narasumber" : "Nama peserta";
 
   return (
     <Shell state={state}>
@@ -457,7 +457,7 @@ export function PublicAttendance({ token, initial }: { token: string; initial: P
         {selection?.kind === "entry" ? (
           entryIdentity ? (
             <section aria-label="Identitas" className="rounded-[14px] border border-glass-line bg-surface-muted/60 px-4 py-3" data-testid="public-identity">
-              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-accent-fg">{formType === "PENGAJAR" ? "Identitas Pengajar" : "Identitas Peserta"}</p>
+              <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-accent-fg">{formType === "PENGAJAR" ? "Identitas Pengajar" : formType === "NARASUMBER" ? "Identitas Narasumber" : "Identitas Peserta"}</p>
               <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[14px]">
                 <dt className="text-fg-muted">NIP</dt>
                 <dd className="break-all font-medium tabular-nums text-fg" data-testid="identity-nip">{entryIdentity.entry.nip ?? "-"}</dd>
@@ -605,7 +605,7 @@ export function PublicAttendance({ token, initial }: { token: string; initial: P
         </Button>
       </form>
 
-      <NamePicker open={pickerOpen} onOpenChange={setPickerOpen} token={token} allowOther={state.form.allowOther && !isAux} personLabel={personLabel} onPick={choose} />
+      <NamePicker open={pickerOpen} onOpenChange={setPickerOpen} token={token} allowOther={state.form.allowOther && !isAux && formType === "UMUM"} personLabel={personLabel} onPick={choose} />
     </Shell>
   );
 }

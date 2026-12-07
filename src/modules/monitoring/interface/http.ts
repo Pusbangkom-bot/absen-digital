@@ -14,7 +14,7 @@ export const centerQuery = z.object({
 });
 
 export const activityQuery = z.object({
-  form: z.enum(["PESERTA", "PENGAJAR", "UMUM"]).optional(),
+  form: z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"]).optional(),
   sesi: z.string().uuid().optional(),
   mode: z.enum(["session", "matrix"]).optional(),
   filter: z.enum(["ALL", "SUDAH", "BELUM"]).optional(),
@@ -26,4 +26,4 @@ export const activityQuery = z.object({
   ks: z.coerce.number().int().min(1).max(8).optional(),
 });
 
-export const missingQuery = z.object({ form: z.enum(["PESERTA", "PENGAJAR", "UMUM"]), sesi: z.string().uuid() });
+export const missingQuery = z.object({ form: z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"]), sesi: z.string().uuid() });

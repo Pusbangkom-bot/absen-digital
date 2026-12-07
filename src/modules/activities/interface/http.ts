@@ -5,9 +5,9 @@ import { CATEGORY_CODES } from "../domain/categories";
 /** Skema Zod untuk API admin kegiatan (validasi struktur; aturan bisnis tetap di layanan). */
 export const uuid = z.string().uuid();
 export const version = z.number().int().min(1);
-export const formType = z.enum(["PESERTA", "PENGAJAR", "UMUM"]);
-/** M6.1: QR juga tersedia untuk form pendukung yang aktif. */
-export const qrFormType = z.enum(["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"]);
+export const formType = z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"]);
+/** M6.1 & M9.4.1: QR tersedia untuk form utama (termasuk Narasumber FGD) & form pendukung yang aktif. */
+export const qrFormType = z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"]);
 export const categoryCode = z.enum(CATEGORY_CODES);
 const date = z.string().max(10).nullable();
 const time = z.string().max(5);
@@ -33,6 +33,7 @@ export const activityAction = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("category"), version, categoryCode, confirmReset: z.boolean().optional() }),
   z.object({ action: z.literal("options"), version, attendanceMode: z.enum(["SEKALI", "HARIAN"]).optional(), allowOther: z.boolean().optional() }),
+  z.object({ action: z.literal("narasumber"), version, enabled: z.boolean() }),
   z.object({ action: z.literal("tolerance"), version, formId: uuid, before: z.number().int(), after: z.number().int() }),
   z.object({ action: z.literal("publish"), version, ackKey: z.string().max(16).nullable() }),
   z.object({ action: z.literal("delete"), version, reason: z.string().max(600), confirmText: z.string().max(40).nullable().optional() }),

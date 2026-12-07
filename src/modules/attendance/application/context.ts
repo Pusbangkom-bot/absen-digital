@@ -19,6 +19,7 @@ export type FormContext = {
   activityId: string;
   activityStatus: "DRAF" | "DIPUBLIKASIKAN" | "FINAL";
   kind: "PELATIHAN" | "NONPELATIHAN";
+  categoryCode: string;
   activityName: string;
   organizerName: string | null;
   allowOther: boolean;
@@ -43,7 +44,7 @@ export async function loadFormByToken(client: Client, token: unknown): Promise<F
       closeAfterMin: true,
       enabled: true,
       location: true,
-      activity: { select: { id: true, status: true, kind: true, name: true, organizerName: true, allowOther: true, deletedAt: true, documentsClearedAt: true, trialMarkedAt: true } },
+      activity: { select: { id: true, status: true, kind: true, name: true, organizerName: true, allowOther: true, deletedAt: true, documentsClearedAt: true, trialMarkedAt: true, category: { select: { code: true } } } },
     },
   });
   // Kegiatan DRAF atau dihapus logis (M5) = tautan tidak tersedia (respons generik, token tidak didaur ulang).
@@ -68,6 +69,7 @@ export async function loadFormByToken(client: Client, token: unknown): Promise<F
     activityId: f.activity.id,
     activityStatus: f.activity.status,
     kind: f.activity.kind,
+    categoryCode: f.activity.category.code,
     activityName: f.activity.name,
     organizerName: f.activity.organizerName,
     allowOther: f.formType === "UMUM" && f.activity.kind === "NONPELATIHAN" && f.activity.allowOther,
@@ -148,10 +150,12 @@ export async function sessionsWithGate(client: Client, ctx: FormContext, now: Da
   return rows.map((s) => ({ s, gate: gateFor(ctx, s, now) }));
 }
 
-export function headerTitle(ctx: Pick<FormContext, "kind" | "formType">): string {
+export function headerTitle(ctx: Pick<FormContext, "kind" | "formType"> & { categoryCode?: string }): string {
   if (ctx.formType === "SEMINAR_KIT") return "PENERIMAAN SEMINAR KIT";
   if (ctx.formType === "CHECKIN") return "CHECK-IN BUNGALOW/WISMA";
+  if (ctx.formType === "NARASUMBER") return "DAFTAR HADIR NARASUMBER";
   if (ctx.kind === "PELATIHAN") return ctx.formType === "PENGAJAR" ? "DAFTAR HADIR PENGAJAR" : "DAFTAR HADIR PESERTA";
+  if (ctx.categoryCode === "FGD" && ctx.formType === "UMUM") return "DAFTAR HADIR PESERTA";
   return "DAFTAR HADIR";
 }
 

@@ -9,6 +9,7 @@ import {
   publish,
   publishCheck,
   setFormTolerance,
+  setNarasumberEnabled,
   setNonTrainingSchedule,
   setOptions,
   updateInfo,
@@ -46,6 +47,8 @@ export function POST(req: Request, ctx: Ctx) {
         return NextResponse.json(await changeCategory(id, body.version, body.categoryCode, body.confirmReset ?? false, actor));
       case "options":
         return NextResponse.json(await setOptions(id, body.version, { ...(body.attendanceMode ? { attendanceMode: body.attendanceMode } : {}), ...(body.allowOther !== undefined ? { allowOther: body.allowOther } : {}) }, actor));
+      case "narasumber":
+        return NextResponse.json(await setNarasumberEnabled(id, body.version, body.enabled, actor));
       case "tolerance":
         return NextResponse.json(await setFormTolerance(id, body.version, body.formId, body.before, body.after, actor));
       case "publish":

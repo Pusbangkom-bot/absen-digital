@@ -13,7 +13,7 @@ import { db } from "@/shared/db";
 import { hmacBase64Url, safeEqual, sha256Hex } from "./crypto";
 
 export const TICKET_TTL_MS = 60_000;
-const KINDS = new Set(["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"]);
+const KINDS = new Set(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type TicketPayload =

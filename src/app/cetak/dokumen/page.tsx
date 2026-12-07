@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KINDS = new Set<DocumentKind>(["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"]);
+const KINDS = new Set<DocumentKind>(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"]);
 const SECTION_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**

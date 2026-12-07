@@ -1,5 +1,5 @@
 /** API publik modul documents. */
-export { trainingActivityName } from "./domain/activity-name";
+export { trainingActivityName, fgdNarasumberActivityName } from "./domain/activity-name";
 export { compareParticipants, sortParticipants, rankScore, birthDateFromNip } from "./domain/sorting";
 export {
   buildPesertaPelatihan,

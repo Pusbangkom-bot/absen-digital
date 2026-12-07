@@ -14,7 +14,7 @@ import { followPdfWorker } from "./pdf-worker-client";
 type Doc = { id: string; kind: string; orientation: "portrait" | "landscape"; byteSize: number; pageCount: number; rowCount: number; signatureCount: number };
 type SnapshotDoc = { kind: string; sectionCount: number; rowCount: number; signatureCount: number };
 type FormSummary = { formType: string; label: string; expected: number; filled: number; others: number; sessions: number };
-type SnapshotSummary = { participants: number; teachers: number; sessions: number; activeRecords: number; voidedRecords: number; forms: FormSummary[] };
+type SnapshotSummary = { participants: number; teachers: number; speakers?: number; sessions: number; activeRecords: number; voidedRecords: number; forms: FormSummary[] };
 type Version = {
   id: string;
   versionNo: number;
@@ -35,7 +35,7 @@ export type ArchiveData = {
   versions: Version[];
 };
 
-const KIND: Record<string, string> = { PESERTA: "Daftar Hadir Peserta", PENGAJAR: "Daftar Hadir Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: "Daftar Penerimaan Seminar Kit", CHECKIN: "Daftar Check-in" };
+const KIND: Record<string, string> = { PESERTA: "Daftar Hadir Peserta", PENGAJAR: "Daftar Hadir Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Daftar Hadir Narasumber", SEMINAR_KIT: "Daftar Penerimaan Seminar Kit", CHECKIN: "Daftar Check-in" };
 const STATE: Record<Version["state"], { label: string; tone: "gold" | "info" | "neutral" }> = { BERLAKU: { label: "Berlaku", tone: "gold" }, SEBELUMNYA: { label: "Arsip final sebelumnya", tone: "info" }, DIGANTIKAN: { label: "Digantikan", tone: "neutral" } };
 const WIB = 7 * 3600_000;
 const tanggalWib = (iso: string) => tanggal(new Date(new Date(iso).getTime() + WIB).toISOString().slice(0, 10));
@@ -121,6 +121,11 @@ export function ArchivePanel({ activityId, data }: { activityId: string; data: A
               {v.summary.teachers > 0 ? (
                 <span>
                   Pengajar: <strong className="tabular">{nf.format(v.summary.teachers)}</strong>
+                </span>
+              ) : null}
+              {(v.summary.speakers ?? 0) > 0 ? (
+                <span>
+                  Narasumber: <strong className="tabular">{nf.format(v.summary.speakers ?? 0)}</strong>
                 </span>
               ) : null}
               <span>

@@ -92,7 +92,7 @@ function saveBlob(name: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-const FILE_LABEL: Record<FormType, string> = { PESERTA: "Daftar-Hadir-Peserta", PENGAJAR: "Daftar-Hadir-Pengajar", UMUM: "Daftar-Hadir", SEMINAR_KIT: "Seminar-Kit", CHECKIN: "Check-in" };
+const FILE_LABEL: Record<FormType, string> = { PESERTA: "Daftar-Hadir-Peserta", PENGAJAR: "Daftar-Hadir-Pengajar", UMUM: "Daftar-Hadir", NARASUMBER: "Daftar-Hadir-Narasumber", SEMINAR_KIT: "Seminar-Kit", CHECKIN: "Check-in" };
 
 /** Data QR satu jenis daftar hadir (admin, no-store). */
 export function useQr(activityId: string, formType: FormType | null, refreshKey?: number) {

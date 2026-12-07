@@ -17,7 +17,7 @@ import { useQueryNavigate } from "../use-query-navigate";
 import { followPdfWorker } from "./pdf-worker-client";
 
 type Filters = { q: string; jenis: string; orientasi: string; status: string };
-const KIND: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: "Seminar Kit", CHECKIN: "Check-in" };
+const KIND: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Narasumber", SEMINAR_KIT: "Seminar Kit", CHECKIN: "Check-in" };
 const STATE = { BERLAKU: ["Berlaku", "gold"], SEBELUMNYA: ["Sebelumnya", "info"], DIGANTIKAN: ["Digantikan", "neutral"] } as const;
 const WIB = 7 * 3600_000;
 const tanggalWib = (iso: string) => tanggal(new Date(new Date(iso).getTime() + WIB).toISOString().slice(0, 10));
@@ -165,7 +165,8 @@ export function ArchiveCenter({ data, filters, pdfEngine = "local" }: { data: Ar
                     </p>
                     {isSnap && it.summary ? (
                       <p className="mt-0.5 text-[12px] text-fg-muted">
-                        Ringkasan: {nf.format(it.summary.participants)} peserta{it.summary.teachers ? ` · ${nf.format(it.summary.teachers)} pengajar` : ""} · {nf.format(it.summary.sessions)} sesi · {nf.format(it.summary.activeRecords)} kehadiran aktif
+                        Ringkasan: {nf.format(it.summary.participants)} peserta{it.summary.teachers ? ` · ${nf.format(it.summary.teachers)} pengajar` : ""}
+                        {it.summary.speakers ? ` · ${nf.format(it.summary.speakers)} narasumber` : ""} · {nf.format(it.summary.sessions)} sesi · {nf.format(it.summary.activeRecords)} kehadiran aktif
                       </p>
                     ) : null}
                   </div>

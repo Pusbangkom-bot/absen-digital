@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
 
-const KIND = z.enum(["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"]);
+const KIND = z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"]);
 const ORIENTATION = z.enum(["portrait", "landscape"]);
 const SOURCE = z.enum(["live", "archive"]);
 const SECTION_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;

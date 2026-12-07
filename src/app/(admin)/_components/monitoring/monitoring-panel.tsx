@@ -17,7 +17,7 @@ import { DetailDialog } from "./detail-dialog";
 import { AvailabilityBadge, CellIcon, FormLabel, FreshnessBar, Segmented, sessionTitle, hhmm, Legend, longDate, nf, pct, ProgressBar, shortDate, StaleBanner, StatusLabel, wibClock } from "./monitoring-ui";
 import { useSmartPolling } from "./use-smart-polling";
 
-type FormType = "PESERTA" | "PENGAJAR" | "UMUM";
+type FormType = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER";
 type Mode = "session" | "matrix";
 type Filter = "ALL" | "SUDAH" | "BELUM";
 
@@ -75,7 +75,7 @@ type AuxType = "SEMINAR_KIT" | "CHECKIN";
 const AUX_SHORT: Record<AuxType, string> = { SEMINAR_KIT: "Seminar Kit", CHECKIN: "Check-in" };
 
 /** Pemilih form + tampilan aux (M6.1). Form pendukung memakai panel terpisah; pembelajaran tidak berubah. */
-export function MonitoringPanel(props: { activityId: string; activityName: string; training: boolean; allowOther: boolean; auxForms?: AuxType[] }) {
+export function MonitoringPanel(props: { activityId: string; activityName: string; training: boolean; hasNarasumber?: boolean; allowOther: boolean; auxForms?: AuxType[] }) {
   const [aux, setAux] = React.useState<AuxType | null>(null);
   const auxForms = props.training ? (props.auxForms ?? []) : [];
   const current = aux && auxForms.includes(aux) ? aux : null;
@@ -94,12 +94,20 @@ export function MonitoringPanel(props: { activityId: string; activityName: strin
         options={[{ value: "PESERTA", label: "Peserta" }, { value: "PENGAJAR", label: "Pengajar" }, ...auxForms.map((t) => ({ value: t, label: AUX_SHORT[t] }))]}
         testId="mon-form"
       />
+    ) : props.hasNarasumber ? (
+      <Segmented<FormType>
+        label="Jenis daftar"
+        value={learning}
+        onChange={(v) => onLearning(v)}
+        options={[{ value: "UMUM", label: "Peserta" }, { value: "NARASUMBER", label: "Narasumber" }]}
+        testId="mon-form"
+      />
     ) : null;
   if (current) return <AuxMonitoringView key={current} activityId={props.activityId} formType={current} selector={selector("PESERTA", () => undefined)} />;
   return <LearningMonitoring {...props} selector={selector} />;
 }
 
-function LearningMonitoring({ activityId, activityName, training, allowOther, selector }: { activityId: string; activityName: string; training: boolean; allowOther: boolean; selector: (learning: FormType, onLearning: (f: FormType) => void) => React.ReactNode }) {
+function LearningMonitoring({ activityId, activityName, training, hasNarasumber = false, allowOther, selector }: { activityId: string; activityName: string; training: boolean; hasNarasumber?: boolean; allowOther: boolean; selector: (learning: FormType, onLearning: (f: FormType) => void) => React.ReactNode }) {
   const api = useAdminApi();
   const [formType, setFormType] = React.useState<FormType>(training ? "PESERTA" : "UMUM");
   const [mode, setMode] = React.useState<Mode>("session");
@@ -184,7 +192,7 @@ function LearningMonitoring({ activityId, activityName, training, allowOther, se
       return;
     }
     const s = r.data.session;
-    const who = formType === "PENGAJAR" ? "pengajar" : "peserta";
+    const who = formType === "PENGAJAR" ? "pengajar" : formType === "NARASUMBER" ? "narasumber" : "peserta";
     const when = s.endDate !== s.date ? `${longDate(s.date)} ${hhmm(s.start)} – ${longDate(s.endDate)} ${hhmm(s.end)} WIB` : `${longDate(s.date)}, ${hhmm(s.start)}–${hhmm(s.end)} WIB`;
     const text = [`Mohon kepada ${who} berikut untuk melengkapi daftar hadir.`, `Kegiatan: ${r.data.activityName}`, `Sesi: ${s.title ? `${s.title} — ` : ""}${when}`, ...r.data.names.map((n, i) => `${i + 1}. ${n}`)].join("\n");
     try {
@@ -262,7 +270,7 @@ function LearningMonitoring({ activityId, activityName, training, allowOther, se
         <>
           <div className="flex flex-col gap-2">
             <label htmlFor="mon-session" className="text-[12.5px] font-medium text-fg">
-              {withTitle ? "Mata pelatihan / sesi" : "Sesi"} · {FormLabel(formType)}
+              {withTitle ? "Mata pelatihan / sesi" : "Sesi"} · {formType === "UMUM" && hasNarasumber ? "Peserta" : FormLabel(formType)}
             </label>
             {data.sessions.length > 8 ? (
               <div className="relative max-w-md">
@@ -294,8 +302,8 @@ function LearningMonitoring({ activityId, activityName, training, allowOther, se
             {data.selectionReason === "LATEST_STARTED" && !sessionId ? <p className="text-[12px] text-fg-muted">Tidak ada sesi yang sedang dibuka — menampilkan sesi terakhir yang sudah dimulai.</p> : null}
           </div>
 
-          {selected ? <Summary s={selected} allowOther={allowOther} /> : null}
-          <p className="text-[12px] text-fg-muted">Penyebut memakai daftar terkini: peserta yang ditambahkan admin setelah publikasi ikut dihitung pada sesi yang sudah lewat{formType === "PENGAJAR" ? "; pengajar dihitung per penugasan sesi" : ""}. Belum mengisi tidak sama dengan tidak hadir.</p>
+          {selected ? <Summary s={selected} allowOther={allowOther && formType === "UMUM"} /> : null}
+          <p className="text-[12px] text-fg-muted">Penyebut memakai daftar terkini: {formType === "NARASUMBER" ? "narasumber" : "peserta"} yang ditambahkan admin setelah publikasi ikut dihitung pada sesi yang sudah lewat{formType === "PENGAJAR" ? "; pengajar dihitung per penugasan sesi" : ""}. Belum mengisi tidak sama dengan tidak hadir.</p>
 
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -328,11 +336,11 @@ function LearningMonitoring({ activityId, activityName, training, allowOther, se
             </div>
           </div>
 
-          {data.list ? <PeopleList rows={data.list.items} page={data.list.page} pageSize={data.list.pageSize} pageCount={data.list.pageCount} total={data.list.total} onPage={setPage} onDetail={setDetail} teacher={formType === "PENGAJAR"} filtered={!!q || filter !== "ALL"} /> : null}
+          {data.list ? <PeopleList rows={data.list.items} page={data.list.page} pageSize={data.list.pageSize} pageCount={data.list.pageCount} total={data.list.total} onPage={setPage} onDetail={setDetail} teacher={formType === "PENGAJAR"} noun={formType === "PENGAJAR" ? "pengajar" : formType === "NARASUMBER" ? "narasumber" : "orang"} filtered={!!q || filter !== "ALL"} /> : null}
           {formType === "UMUM" && (allowOther || (data.others?.length ?? 0) > 0) ? <OthersSection rows={data.others ?? []} onDetail={setDetail} /> : null}
         </>
       ) : (
-        <Matrix data={data} withTitle={withTitle} teacher={formType === "PENGAJAR"} q={qInput} onQ={setQInput} onPage={setPage} onColPage={setColPage} onDetail={setDetail} panelWidth={panelW} />
+        <Matrix data={data} withTitle={withTitle} teacher={formType === "PENGAJAR"} noun={formType === "PENGAJAR" ? "pengajar" : formType === "NARASUMBER" ? "narasumber" : "orang"} q={qInput} onQ={setQInput} onPage={setPage} onColPage={setColPage} onDetail={setDetail} panelWidth={panelW} />
       )}
 
       {detail ? (
@@ -379,11 +387,11 @@ function Pager({ page, pageCount, total, onPage, unit }: { page: number; pageCou
   );
 }
 
-function PeopleList({ rows, page, pageSize, pageCount, total, onPage, onDetail, teacher, filtered }: { rows: PersonRow[]; page: number; pageSize: number; pageCount: number; total: number; onPage: (p: number) => void; onDetail: (id: string) => void; teacher: boolean; filtered: boolean }) {
+function PeopleList({ rows, page, pageSize, pageCount, total, onPage, onDetail, teacher, noun, filtered }: { rows: PersonRow[]; page: number; pageSize: number; pageCount: number; total: number; onPage: (p: number) => void; onDetail: (id: string) => void; teacher: boolean; noun: string; filtered: boolean }) {
   if (rows.length === 0)
     return (
       <div className="rounded-[14px] border border-glass-line">
-        <EmptyState icon={UserRoundSearch} title={filtered ? "Tidak ada yang cocok" : teacher ? "Belum ada pengajar ditugaskan" : "Belum ada yang terdaftar"} description={filtered ? "Ubah kata kunci atau filter status." : "Tambahkan melalui tab Partisipan/Jadwal."} />
+        <EmptyState icon={UserRoundSearch} title={filtered ? "Tidak ada yang cocok" : teacher ? "Belum ada pengajar ditugaskan" : noun === "narasumber" ? "Belum ada narasumber terdaftar" : "Belum ada yang terdaftar"} description={filtered ? "Ubah kata kunci atau filter status." : noun === "narasumber" ? "Tambahkan melalui tab Narasumber." : "Tambahkan melalui tab Partisipan/Jadwal."} />
       </div>
     );
   const from = (page - 1) * pageSize;
@@ -453,7 +461,7 @@ function PeopleList({ rows, page, pageSize, pageCount, total, onPage, onDetail, 
           </li>
         ))}
       </ul>
-      <Pager page={page} pageCount={pageCount} total={total} onPage={onPage} unit={teacher ? "pengajar" : "orang"} />
+      <Pager page={page} pageCount={pageCount} total={total} onPage={onPage} unit={noun} />
     </div>
   );
 }
@@ -527,7 +535,7 @@ export function matrixFit(panelWidth: number): { cols: number; name: number; cel
   return { cols, name, cell, isian };
 }
 
-function Matrix({ data, withTitle, teacher, q, onQ, onPage, onColPage, onDetail, panelWidth }: { data: ActivityMonitoring; withTitle: boolean; teacher: boolean; q: string; onQ: (v: string) => void; onPage: (p: number) => void; onColPage: (p: number) => void; onDetail: (id: string) => void; panelWidth: number }) {
+function Matrix({ data, withTitle, teacher, noun, q, onQ, onPage, onColPage, onDetail, panelWidth }: { data: ActivityMonitoring; withTitle: boolean; teacher: boolean; noun: string; q: string; onQ: (v: string) => void; onPage: (p: number) => void; onColPage: (p: number) => void; onDetail: (id: string) => void; panelWidth: number }) {
   const m = data.matrix;
   if (!m) return null;
   const cols = m.columns.map((id) => data.sessions.find((s) => s.id === id)!).filter(Boolean);
@@ -614,7 +622,7 @@ function Matrix({ data, withTitle, teacher, q, onQ, onPage, onColPage, onDetail,
               {m.rows.length === 0 ? (
                 <tr>
                   <td colSpan={cols.length + 2} className="px-4 py-8 text-center text-[13px] text-fg-muted">
-                    Tidak ada {teacher ? "pengajar" : "orang"} yang cocok.
+                    Tidak ada {noun} yang cocok.
                   </td>
                 </tr>
               ) : (
@@ -663,7 +671,7 @@ function Matrix({ data, withTitle, teacher, q, onQ, onPage, onColPage, onDetail,
             </tfoot>
           </table>
         </div>
-        <Pager page={m.page} pageCount={m.pageCount} total={m.total} onPage={onPage} unit={teacher ? "pengajar" : "orang"} />
+        <Pager page={m.page} pageCount={m.pageCount} total={m.total} onPage={onPage} unit={noun} />
       </div>
       <p className="text-[12px] text-fg-muted">Kolom “Isian” per orang = seluruh sesi yang sudah diisi / sesi yang dapat dihitung{teacher ? " dan ditugaskan" : ""} (tidak berubah saat berpindah kelompok sesi). Baris bawah dihitung dari seluruh daftar, bukan hanya halaman ini. Tidak ada NIP atau gambar tanda tangan pada matriks.</p>
     </div>

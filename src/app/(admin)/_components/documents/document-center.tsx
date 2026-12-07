@@ -45,7 +45,7 @@ function DocSummary({ it }: { it: DocumentCenterItem }) {
   }
   return (
     <span className="flex flex-col gap-0.5">
-      <span className="font-medium text-fg">Daftar hadir</span>
+      <span className="font-medium text-fg">{it.hasNarasumber ? "Peserta · Narasumber" : "Daftar hadir"}</span>
       <span className="tabular text-[12.5px] text-fg-muted">{it.sessions ? (it.mode === "HARIAN" ? `Harian · ${nf.format(it.sessions)} bagian` : "Sekali · 1 bagian") : "Belum ada sesi aktif"}</span>
     </span>
   );

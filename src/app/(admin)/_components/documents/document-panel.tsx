@@ -12,7 +12,7 @@ import { Notice, nf } from "../activities/shared";
 import { ArchivePanel, type ArchiveData } from "./archive-panel";
 import { followPdfWorker } from "./pdf-worker-client";
 
-type Kind = "PESERTA" | "PENGAJAR" | "UMUM" | "SEMINAR_KIT" | "CHECKIN";
+type Kind = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER" | "SEMINAR_KIT" | "CHECKIN";
 type Orientation = "portrait" | "landscape";
 type CatalogItem = { kind: Kind; label: string; sections: number; sessions: number; available: boolean; unavailableReason: string | null; unassignedSessions: number; window?: { date: string; endDate: string; start: string; end: string } | null };
 type Catalog = { activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; status: "DRAF" | "DIPUBLIKASIKAN" | "FINAL"; mode: "SEKALI" | "HARIAN" | null; cleared: boolean }; pdfEngine?: PdfEngine; items: CatalogItem[]; cancelledSessions: number };
@@ -25,6 +25,10 @@ function describe(item: CatalogItem, c: Catalog): { grouping: string; note: stri
   if (item.kind === "SEMINAR_KIT") return { grouping: "Satu daftar · judul DAFTAR PENERIMAAN SEMINAR KIT", note: "Checklist sesuai versi yang ditandatangani; peserta yang belum mengisi tercantum tanpa tanda tangan." };
   if (item.kind === "CHECKIN") return { grouping: "Satu daftar · judul DAFTAR CHECK-IN", note: "Termasuk baris Lokasi; peserta yang belum check-in tercantum tanpa tanda tangan." };
   if (item.kind === "PENGAJAR") return { grouping: `Per hari pelaksanaan · ${nf.format(item.sections)} hari`, note: "Satu baris setiap penugasan mengajar." };
+  if (item.kind === "NARASUMBER") {
+    const mode = c.activity.mode === "HARIAN" ? `Harian · ${nf.format(item.sections)} bagian` : "Sekali untuk seluruh kegiatan";
+    return { grouping: mode, note: "Narasumber terdaftar; kolom tanda tangan kosong bagi yang belum mengisi." };
+  }
   const mode = c.activity.mode === "HARIAN" ? `Harian · ${nf.format(item.sections)} bagian` : "Sekali untuk seluruh kegiatan";
   return { grouping: mode, note: "Peserta terdaftar, lalu pengisi tambahan pada sesi yang diisinya." };
 }

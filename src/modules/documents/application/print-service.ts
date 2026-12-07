@@ -193,11 +193,12 @@ async function loadLiveSnapshotLight(
       if (a.documentsClearedAt) throw new AppError("DOCUMENT_UNAVAILABLE", { message: "Dokumen kegiatan uji coba ini sudah dibersihkan dan tidak tersedia." });
       if (a.status === "FINAL") throw new AppError("DOCUMENT_UNAVAILABLE", { message: "Kegiatan sudah final. Cetak ulang dokumen melalui Arsip Final." });
 
-      const allowed: DocumentKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"] : ["UMUM"];
+      const allowed: DocumentKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"] : ["UMUM", "NARASUMBER"];
       if (!allowed.includes(kind)) throw new AppError("VALIDATION_FAILED", { message: "Jenis dokumen tidak sesuai dengan kegiatan." });
       const aux = isAuxKind(kind);
-      const form = await tx.attendanceForm.findFirst({ where: { activityId, formType: kind, ...(aux ? { enabled: true } : {}) }, select: { id: true, location: true } });
-      if (!form) throw new AppError(aux ? "DOCUMENT_UNAVAILABLE" : "NOT_FOUND", { message: aux ? "Form tidak aktif pada kegiatan ini." : "Daftar hadir tidak ditemukan." });
+      const optional = aux || kind === "NARASUMBER";
+      const form = await tx.attendanceForm.findFirst({ where: { activityId, formType: kind, ...(optional ? { enabled: true } : {}) }, select: { id: true, location: true } });
+      if (!form) throw new AppError(optional ? "DOCUMENT_UNAVAILABLE" : "NOT_FOUND", { message: kind === "NARASUMBER" ? "Daftar hadir Narasumber tidak aktif pada kegiatan ini." : aux ? "Form tidak aktif pada kegiatan ini." : "Daftar hadir tidak ditemukan." });
       const rosterForm = aux ? await tx.attendanceForm.findFirst({ where: { activityId, formType: "PESERTA" }, select: { id: true } }) : form;
       if (!rosterForm) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan." });
       if (kind === "CHECKIN" && !form.location) throw new AppError("DOCUMENT_UNAVAILABLE", { message: "Lokasi check-in belum diisi." });
@@ -629,7 +630,7 @@ export async function loadPrintSections(params: {
   if (params.source === "live") {
     const uuidFilter = wanted && [...wanted].every((k) => /^[0-9a-f-]{36}$/i.test(k)) ? wanted : null;
     docSnap = (await loadLiveSnapshotLight(params.activityId, params.kind, uuidFilter)).snapshot;
-    if (uuidFilter && (params.kind === "PESERTA" || (params.kind === "UMUM" && docSnap.activity.mode === "HARIAN"))) {
+    if (uuidFilter && (params.kind === "PESERTA" || ((params.kind === "UMUM" || params.kind === "NARASUMBER") && docSnap.activity.mode === "HARIAN"))) {
       docSnap = { ...docSnap, sessions: docSnap.sessions.filter((s) => uuidFilter.has(s.id)) };
     }
   } else {
@@ -637,7 +638,7 @@ export async function loadPrintSections(params: {
     const { manifest } = await loadVerifiedArchiveVersion(params.activityId, params.versionId);
     const uuidFilter = wanted && [...wanted].every((k) => /^[0-9a-f-]{36}$/i.test(k)) ? wanted : null;
     docSnap = await buildDocumentSnapshotFromArchive(manifest, params.kind, uuidFilter);
-    if (uuidFilter && (params.kind === "PESERTA" || (params.kind === "UMUM" && docSnap.activity.mode === "HARIAN"))) {
+    if (uuidFilter && (params.kind === "PESERTA" || ((params.kind === "UMUM" || params.kind === "NARASUMBER") && docSnap.activity.mode === "HARIAN"))) {
       docSnap = { ...docSnap, sessions: docSnap.sessions.filter((s) => uuidFilter.has(s.id)) };
     }
   }

@@ -244,7 +244,7 @@ export function NonTrainingSchedule({
           <h2 id={`${ids}-pt`} className="text-[15px] font-semibold text-fg">
             Sesi Absensi
           </h2>
-          <p className="text-[12.5px] text-fg-muted">Frekuensi: {initialMode === "HARIAN" ? "satu kali setiap hari" : "satu kali untuk seluruh kegiatan"} · satu QR untuk semua sesi. Ubah jam per sesi dengan alasan.</p>
+          <p className="text-[12.5px] text-fg-muted">Frekuensi: {initialMode === "HARIAN" ? "satu kali setiap hari" : "satu kali untuk seluruh kegiatan"} · satu QR tetap per daftar hadir aktif. Ubah jam per sesi dengan alasan.</p>
         </div>
         <ul className="divide-y divide-glass-line">
           {(data?.sessions ?? []).map((s) => (
@@ -273,7 +273,7 @@ export function NonTrainingSchedule({
         <h2 id={`${ids}-t`} className="text-[15px] font-semibold text-fg">
           Jadwal & Frekuensi Daftar Hadir
         </h2>
-        <p className="text-[12.5px] text-fg-muted">Satu daftar hadir dan satu QR untuk seluruh pelaksanaan. Tanpa mata pelatihan dan pengajar.</p>
+        <p className="text-[12.5px] text-fg-muted">Satu QR tetap per daftar hadir aktif untuk seluruh pelaksanaan. Tanpa mata pelatihan dan pengajar.</p>
       </div>
       {!range.start ? <Notice tone="warning">Isi tanggal kegiatan pada langkah Informasi terlebih dahulu.</Notice> : null}
       <fieldset className="flex flex-col gap-2">
@@ -369,7 +369,7 @@ export function ToleranceSettings({ activityId, getVersion, forms, onSaved }: { 
         <h2 id={`${ids}-t`} className="text-[15px] font-semibold text-fg">
           Pembukaan dan Penutupan Absensi
         </h2>
-        <p className="text-[12.5px] text-fg-muted">Otomatis mengikuti jadwal (default 0 menit). Toleransi mengubah jendela absensi, bukan jam yang tercetak. Pengaturan peserta dan pengajar terpisah.</p>
+        <p className="text-[12.5px] text-fg-muted">Otomatis mengikuti jadwal (default 0 menit). Toleransi mengubah jendela absensi, bukan jam yang tercetak. Pengaturan per daftar hadir terpisah.</p>
       </div>
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[420px] text-left text-[13px]">
@@ -383,7 +383,15 @@ export function ToleranceSettings({ activityId, getVersion, forms, onSaved }: { 
           <tbody className="divide-y divide-glass-line">
             {forms.map((f) => (
               <tr key={f.id}>
-                <th scope="row" className="py-2 pr-3 font-medium text-fg">{f.type === "UMUM" ? "Daftar Hadir" : `${FORM_LABEL[f.type]} Pelatihan`}</th>
+                <th scope="row" className="py-2 pr-3 font-medium text-fg">
+                  {f.type === "UMUM"
+                    ? forms.some((x) => x.type === "NARASUMBER")
+                      ? "Daftar Hadir Peserta"
+                      : "Daftar Hadir"
+                    : f.type === "NARASUMBER"
+                      ? "Daftar Hadir Narasumber"
+                      : `${FORM_LABEL[f.type]} Pelatihan`}
+                </th>
                 <td className="py-2 pr-3">
                   <Input type="number" min={0} max={TOLERANCE_MAX_MINUTES} step={1} aria-label={`Buka sebelum mulai — ${FORM_LABEL[f.type]}`} className="h-9 w-28" value={values[f.id]?.before ?? "0"} onChange={(e) => setValues((x) => ({ ...x, [f.id]: { ...x[f.id]!, before: e.target.value } }))} data-testid={`tol-before-${f.type}`} />
                 </td>
@@ -469,7 +477,7 @@ export function GateBoard({ activityId, published, refreshKey, onChanged, header
                 <th scope="col" className="px-4 py-2.5">Sesi</th>
                 {forms.map((f) => (
                   <th key={f.id} scope="col" className="px-4 py-2.5">
-                    {f.type === "UMUM" ? "Daftar Hadir" : FORM_LABEL[f.type]}
+                    {f.type === "UMUM" ? (forms.some((x) => x.type === "NARASUMBER") ? "Peserta" : "Daftar Hadir") : FORM_LABEL[f.type]}
                   </th>
                 ))}
               </tr>

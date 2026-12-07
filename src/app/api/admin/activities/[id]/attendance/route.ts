@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const receiptQuery = z.object({ session: z.string().uuid(), form: z.enum(["PESERTA", "PENGAJAR", "UMUM"]), page: z.coerce.number().int().min(1).max(10_000).optional() });
+const receiptQuery = z.object({ session: z.string().uuid(), form: z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"]), page: z.coerce.number().int().min(1).max(10_000).optional() });
 
 /**
  * Admin READ-ONLY (M4 §13): jumlah catatan per sesi, atau daftar bukti penerimaan satu sesi × daftar hadir.

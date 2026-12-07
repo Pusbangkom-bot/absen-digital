@@ -7,7 +7,7 @@
  */
 import { db, type Prisma } from "@/shared/db";
 import { AppError } from "@/shared/errors";
-import { formTypesFor, isAuxForm, type FormType, type MainFormType } from "../domain/categories";
+import { isAuxForm, type FormType, type MainFormType } from "../domain/categories";
 import { evaluateGate, TOLERANCE_MAX_MINUTES, type GateMode, type GateResult } from "../domain/gate";
 import { analyzeSchedule, compareSessions, nonTrainingSessions, validateSession, type ScheduleItem, type SessionInput } from "../domain/schedule";
 import { dateOnly, isValidTime, toDbDate } from "../domain/time";
@@ -40,10 +40,10 @@ function toItem(s: { id: string; localDate: Date; endLocalDate: Date; startTime:
 }
 
 export async function listSessions(activityId: string) {
-  const a0 = await db().activity.findFirst({ where: { id: activityId, deletedAt: null }, select: { status: true, kind: true, forms: { select: { id: true, formType: true, openBeforeMin: true, closeAfterMin: true } } } });
+  const a0 = await db().activity.findFirst({ where: { id: activityId, deletedAt: null }, select: { status: true, kind: true, forms: { select: { id: true, formType: true, enabled: true, openBeforeMin: true, closeAfterMin: true } } } });
   if (!a0) throw new AppError("NOT_FOUND", { message: "Kegiatan tidak ditemukan." });
-  // Jadwal utama: hanya form utama × sesi utama. Jendela form pendukung → `auxSchedule` (M6.1).
-  const a = { ...a0, forms: a0.forms.filter((f): f is typeof f & { formType: MainFormType } => !isAuxForm(f.formType)) };
+  // Jadwal utama: hanya form utama yang AKTIF × sesi utama. Jendela form pendukung → `auxSchedule` (M6.1).
+  const a = { ...a0, forms: a0.forms.filter((f): f is typeof f & { formType: MainFormType } => !isAuxForm(f.formType) && f.enabled) };
   const [rows, now] = await Promise.all([
     db().session.findMany({
       where: { activityId, ...LEARNING },
@@ -55,7 +55,8 @@ export async function listSessions(activityId: string) {
     dbNow(),
   ]);
   rows.sort((x, y) => compareSessions(toItem(x), toItem(y)));
-  const forms = [...a.forms].sort((x, y) => formTypesFor(a.kind).indexOf(x.formType) - formTypesFor(a.kind).indexOf(y.formType));
+  const formOrder = ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"] as const;
+  const forms = [...a.forms].sort((x, y) => formOrder.indexOf(x.formType) - formOrder.indexOf(y.formType));
   const sessions: SessionView[] = rows.map((s) => ({
     id: s.id,
     localDate: dateOnly(s.localDate)!,
@@ -103,7 +104,7 @@ function scheduleError(errors: Record<string, string>): never {
 /** Peringatan OD-03 / tumpang tindih yang melibatkan sesi tertentu. */
 async function warningsFor(tx: Tx, activityId: string, candidate: ScheduleItem, excludeId?: string): Promise<string[]> {
   const others = await tx.session.findMany({ where: { activityId, status: "ACTIVE", ...LEARNING, ...(excludeId ? { id: { not: excludeId } } : {}) } });
-  const forms = await tx.attendanceForm.findMany({ where: { activityId, formType: { in: ["PESERTA", "PENGAJAR", "UMUM"] } }, select: { openBeforeMin: true, closeAfterMin: true } });
+  const forms = await tx.attendanceForm.findMany({ where: { activityId, formType: { in: ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"] }, enabled: true }, select: { openBeforeMin: true, closeAfterMin: true } });
   const items = [...others.map(toItem), candidate];
   const analysis = analyzeSchedule(items, { before: Math.max(0, ...forms.map((f) => f.openBeforeMin)), after: Math.max(0, ...forms.map((f) => f.closeAfterMin)) });
   if (analysis.identical.some((ids) => ids.includes(candidate.id))) {

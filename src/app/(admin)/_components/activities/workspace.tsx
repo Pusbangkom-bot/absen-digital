@@ -4,7 +4,7 @@ import { Activity, ArrowLeft, CalendarDays, Copy, FolderArchive, LayoutGrid, QrC
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
-import { formTitle, formTypesFor, type FormType } from "@/modules/activities/client";
+import { formTitle, type FormType } from "@/modules/activities/client";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/ui/cn";
 import { FieldError, Input, Label } from "@/shared/ui/field";
@@ -24,7 +24,7 @@ import { RetentionHoldCard } from "./retention-hold";
 import { LifecycleBadge, Notice, nf, PageHero, ReasonField, rentang, StatTile } from "./shared";
 import type { ActivityDetail } from "./wizard";
 
-type Tab = "ringkasan" | "partisipan" | "pengajar" | "jadwal" | "absensi" | "monitoring" | "dokumen" | "pengaturan";
+type Tab = "ringkasan" | "partisipan" | "pengajar" | "narasumber" | "jadwal" | "absensi" | "monitoring" | "dokumen" | "pengaturan";
 
 /** Activity Workspace (lampiran UX §K): pengelolaan kegiatan terpublikasi, termasuk Monitoring dan Dokumen. */
 export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDetail; organizers: Array<{ id: string; name: string }> }) {
@@ -38,22 +38,36 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
   const [tick, setTick] = React.useState(0);
   const versionRef = React.useRef(initial.version);
   const training = a.kind === "PELATIHAN";
+  const hasNarasumber = !training && a.narasumber.enabled;
   const tabs: Array<{ key: Tab; label: string; icon: typeof Users; disabled?: boolean }> = [
     { key: "ringkasan", label: "Ringkasan", icon: LayoutGrid },
     { key: "partisipan", label: "Partisipan", icon: Users },
     ...(training ? [{ key: "pengajar" as Tab, label: "Pengajar", icon: UserCog }] : []),
+    ...(hasNarasumber ? [{ key: "narasumber" as Tab, label: "Narasumber", icon: UserCog }] : []),
     { key: "jadwal", label: training ? "Jadwal" : "Sesi Absensi", icon: CalendarDays },
     { key: "absensi", label: "QR & Absensi", icon: QrCode },
     { key: "monitoring", label: "Monitoring", icon: Activity },
     { key: "dokumen", label: "Dokumen", icon: FolderArchive },
     { key: "pengaturan", label: "Pengaturan", icon: Settings },
   ];
-  // Urutan QR: Peserta, Pengajar, Seminar Kit, Check-in (form pendukung hanya bila aktif). QR yang sudah ada tidak berubah.
+  // Urutan QR: Peserta, Pengajar/Narasumber, Seminar Kit, Check-in (hanya form aktif). QR yang sudah ada tidak berubah.
   const qrForms: Array<{ formType: FormType; title: string; scheme: string }> = [
-    ...formTypesFor(a.kind).map((f) => ({
-      formType: f as FormType,
-      title: training ? `QR ${formTitle(a.kind, f)}` : "QR Daftar Hadir",
-      scheme: training ? (f === "PENGAJAR" ? "Pengajar · seluruh sesi pelatihan" : "Peserta · seluruh sesi pelatihan") : `Daftar hadir ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`,
+    ...a.forms.map((f) => ({
+      formType: f.type as FormType,
+      title: training
+        ? `QR ${formTitle(a.kind, f.type)}`
+        : f.type === "NARASUMBER"
+          ? "QR Daftar Hadir Narasumber"
+          : hasNarasumber
+            ? "QR Daftar Hadir Peserta"
+            : "QR Daftar Hadir",
+      scheme: training
+        ? f.type === "PENGAJAR"
+          ? "Pengajar · seluruh sesi pelatihan"
+          : "Peserta · seluruh sesi pelatihan"
+        : f.type === "NARASUMBER"
+          ? `Narasumber FGD · ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`
+          : `${hasNarasumber ? "Peserta FGD" : "Daftar hadir"} · ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`,
     })),
     ...(a.auxForms ?? []).filter((f) => f.enabled).map((f) => ({ formType: f.type as FormType, title: `QR ${AUX_META[f.type].title}`, scheme: "Administrasi pendukung · satu jendela pengisian" })),
   ];
@@ -129,9 +143,19 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
       >
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Ringkasan jumlah">
           <StatTile label="Peserta terdaftar" value={nf.format(a.counts.participants)} tone="gold" />
-          {training ? <StatTile label="Pengajar" value={nf.format(a.counts.teachers)} /> : <StatTile label="Pilihan Lainnya" value={a.allowOther ? "Aktif" : "Nonaktif"} hint={a.counts.others ? `${nf.format(a.counts.others)} identitas tambahan` : undefined} />}
+          {training ? (
+            <StatTile label="Pengajar" value={nf.format(a.counts.teachers)} />
+          ) : hasNarasumber ? (
+            <StatTile label="Narasumber" value={nf.format(a.counts.speakers)} hint={a.allowOther ? "Pilihan Lainnya aktif (Peserta)" : undefined} />
+          ) : (
+            <StatTile label="Pilihan Lainnya" value={a.allowOther ? "Aktif" : "Nonaktif"} hint={a.counts.others ? `${nf.format(a.counts.others)} identitas tambahan` : undefined} />
+          )}
           <StatTile label="Sesi" value={nf.format(a.counts.sessions)} hint={a.counts.cancelledSessions ? `${a.counts.cancelledSessions} dibatalkan` : undefined} />
-          <StatTile label="Daftar hadir" value={formTypesFor(a.kind).length} hint={training ? "Peserta & Pengajar" : a.attendanceMode === "HARIAN" ? "Harian" : "Satu kali"} />
+          <StatTile
+            label="Daftar hadir"
+            value={a.forms.length}
+            hint={training ? "Peserta & Pengajar" : hasNarasumber ? `Peserta & Narasumber · ${a.attendanceMode === "HARIAN" ? "Harian" : "Satu kali"}` : a.attendanceMode === "HARIAN" ? "Harian" : "Satu kali"}
+          />
         </dl>
       </PageHero>
 
@@ -179,7 +203,14 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
                     ["Unit penyelenggara", a.organizerName ?? "-"],
                     ["Hari & Tanggal", rentang(a.startDate, a.endDate)],
                     ["Tempat", a.location ?? "-"],
-                    ["Daftar hadir", training ? "Peserta & Pengajar · satu QR per daftar hadir" : `${a.attendanceMode === "HARIAN" ? "Harian" : "Satu kali"} · ${nf.format(a.counts.sessions)} sesi · satu QR`],
+                    [
+                      "Daftar hadir",
+                      training
+                        ? "Peserta & Pengajar · satu QR per daftar hadir"
+                        : hasNarasumber
+                          ? `Peserta & Narasumber · ${a.attendanceMode === "HARIAN" ? "Harian" : "Satu kali"} · ${nf.format(a.counts.sessions)} sesi · satu QR per daftar hadir`
+                          : `${a.attendanceMode === "HARIAN" ? "Harian" : "Satu kali"} · ${nf.format(a.counts.sessions)} sesi · satu QR`,
+                    ],
                   ].map(([k, v]) => (
                     <div key={k} className="min-w-0">
                       <dt className="text-[12px] text-fg-muted">{k}</dt>
@@ -194,8 +225,9 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
             {training ? <AuxSummaryCards activityId={a.id} refreshKey={tick} onOpen={(t) => select(t)} /> : null}
           </>
         ) : null}
-        {tab === "partisipan" ? <RosterPanel activityId={a.id} formType={training ? "PESERTA" : "UMUM"} published={a.status === "DIPUBLIKASIKAN"} noun="peserta" title="Partisipan" onChanged={changed} refreshKey={tick} /> : null}
+        {tab === "partisipan" ? <RosterPanel activityId={a.id} formType={training ? "PESERTA" : "UMUM"} published={a.status === "DIPUBLIKASIKAN"} noun="peserta" title={hasNarasumber ? "Peserta FGD" : "Partisipan"} onChanged={changed} refreshKey={tick} /> : null}
         {tab === "pengajar" && training ? <RosterPanel activityId={a.id} formType="PENGAJAR" published={a.status === "DIPUBLIKASIKAN"} noun="pengajar" title="Pengajar" onChanged={changed} refreshKey={tick} /> : null}
+        {tab === "narasumber" && hasNarasumber ? <RosterPanel activityId={a.id} formType="NARASUMBER" published={a.status === "DIPUBLIKASIKAN"} noun="narasumber" title="Narasumber FGD" onChanged={changed} refreshKey={tick} /> : null}
         {tab === "jadwal" ? (
           training ? (
             <>
@@ -224,11 +256,11 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
                 </Button>
               }
             />
-            <AttendanceLog activityId={a.id} training={training} refreshKey={tick} />
+            <AttendanceLog activityId={a.id} training={training} hasNarasumber={hasNarasumber} refreshKey={tick} />
             <ToleranceSettings key={`tol${a.version}`} activityId={a.id} getVersion={getVersion} forms={a.forms.map((f) => ({ id: f.id, type: f.type, openBeforeMin: f.openBeforeMin, closeAfterMin: f.closeAfterMin }))} onSaved={() => changed()} />
           </>
         ) : null}
-        {tab === "monitoring" ? <MonitoringPanel activityId={a.id} activityName={a.name} training={training} allowOther={a.allowOther} auxForms={(a.auxForms ?? []).filter((f) => f.enabled).map((f) => f.type)} /> : null}
+        {tab === "monitoring" ? <MonitoringPanel activityId={a.id} activityName={a.name} training={training} hasNarasumber={hasNarasumber} allowOther={a.allowOther} auxForms={(a.auxForms ?? []).filter((f) => f.enabled).map((f) => f.type)} /> : null}
         {tab === "dokumen" ? <DocumentPanel key={`doc-${tick}`} activityId={a.id} onGoTab={(t) => select(t)} onDeleteActivity={() => setDel(true)} /> : null}
         {tab === "pengaturan" && training ? <AuxSettingsPanel activityId={a.id} published={a.status === "DIPUBLIKASIKAN"} refreshKey={tick} onChanged={changed} /> : null}
         {tab === "pengaturan" ? <RetentionHoldCard activityId={a.id} /> : null}
@@ -262,6 +294,9 @@ function SettingsTab({ a, organizers, getVersion, onSaved, onDuplicate, onDelete
   const [msg, setMsg] = React.useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [other, setOther] = React.useState(a.allowOther);
+  const [nsPending, setNsPending] = React.useState<boolean | null>(null);
+  const [nsBusy, setNsBusy] = React.useState(false);
+  const nsOn = nsPending ?? a.narasumber.enabled;
   const ids = React.useId();
 
   async function saveInfo(e: React.FormEvent) {
@@ -290,6 +325,21 @@ function SettingsTab({ a, organizers, getVersion, onSaved, onDuplicate, onDelete
       return;
     }
     setMsg({ tone: "success", text: `Pilihan Lainnya ${v ? "diaktifkan" : "dinonaktifkan"} (tercatat di log audit).` });
+    onSaved();
+  }
+
+  async function toggleNarasumber(v: boolean) {
+    if (nsBusy) return;
+    setNsBusy(true);
+    setNsPending(v);
+    const r = await api(`/api/admin/activities/${a.id}`, { method: "POST", body: { action: "narasumber", version: getVersion(), enabled: v } });
+    setNsBusy(false);
+    setNsPending(null);
+    if (!r.ok) {
+      setMsg({ tone: "danger", text: r.message });
+      return;
+    }
+    setMsg({ tone: "success", text: `Daftar Hadir Narasumber ${v ? "diaktifkan" : "dinonaktifkan"} (tercatat di log audit).` });
     onSaved();
   }
 
@@ -341,6 +391,28 @@ function SettingsTab({ a, organizers, getVersion, onSaved, onDuplicate, onDelete
           </Button>
         </div>
       </form>
+      {a.narasumber.supported && a.status !== "FINAL" ? (
+        <section className="glass rounded-[var(--radius-card)] p-5 sm:p-6" aria-label="Daftar Hadir Narasumber">
+          <label className="flex items-start gap-3 text-[13.5px]">
+            <input
+              type="checkbox"
+              checked={nsOn}
+              disabled={nsBusy || (nsOn && a.narasumber.hasEvidence)}
+              onChange={(e) => void toggleNarasumber(e.target.checked)}
+              className="mt-0.5 size-4 accent-[var(--accent)]"
+              data-testid="settings-narasumber"
+            />
+            <span>
+              <span className="font-medium text-fg">Daftar Hadir Narasumber (FGD)</span>
+              <span className="block text-fg-muted">
+                {nsOn && a.narasumber.hasEvidence
+                  ? "Daftar hadir Narasumber sudah memiliki catatan kehadiran sehingga tidak dapat dinonaktifkan."
+                  : "QR Code, roster, monitoring, dokumen, dan arsip Narasumber terpisah dari Peserta. Dapat dinonaktifkan apabila belum ada catatan kehadiran."}
+              </span>
+            </span>
+          </label>
+        </section>
+      ) : null}
       {a.kind === "NONPELATIHAN" ? (
         <section className="glass rounded-[var(--radius-card)] p-5 sm:p-6" aria-label="Pilihan Lainnya">
           <label className="flex items-start gap-3 text-[13.5px]">

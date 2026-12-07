@@ -44,7 +44,7 @@ async function readOnly<T>(fn: (tx: Tx, now: Date) => Promise<T>, timeout = 20_0
   );
 }
 
-export const DOCUMENT_KIND_LABEL: Record<DocumentKind, string> = { PESERTA: "Daftar Hadir Peserta", PENGAJAR: "Daftar Hadir Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: "Daftar Penerimaan Seminar Kit", CHECKIN: "Daftar Check-in" };
+export const DOCUMENT_KIND_LABEL: Record<DocumentKind, string> = { PESERTA: "Daftar Hadir Peserta", PENGAJAR: "Daftar Hadir Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Daftar Hadir Narasumber", SEMINAR_KIT: "Daftar Penerimaan Seminar Kit", CHECKIN: "Daftar Check-in" };
 const CLEARED_REASON = "Dokumen kegiatan uji coba ini sudah dibersihkan dan tidak tersedia untuk diunduh.";
 const CLEARED_CARD = "Sudah dibersihkan; tidak tersedia untuk diunduh.";
 const isAuxKind = (k: string): k is "SEMINAR_KIT" | "CHECKIN" => k === "SEMINAR_KIT" || k === "CHECKIN";
@@ -90,7 +90,11 @@ export async function documentCatalog(activityId: string): Promise<DocumentCatal
     const assigned = new Set(asg.map((x) => x.sessionId));
     const ses = sessions.map((s) => ({ id: s.id, date: iso(s.localDate), status: s.status }));
     const active = ses.filter((s) => s.status === "ACTIVE");
-    const kinds: DocumentKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR"] : ["UMUM"];
+    const narasumberEnabled =
+      a.kind === "NONPELATIHAN"
+        ? !!(await tx.attendanceForm.findFirst({ where: { activityId, formType: "NARASUMBER", enabled: true }, select: { id: true } }))
+        : false;
+    const kinds: DocumentKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR"] : narasumberEnabled ? ["UMUM", "NARASUMBER"] : ["UMUM"];
     // M6.1: kartu hanya untuk form pendukung yang AKTIF.
     const auxForms = a.kind === "PELATIHAN" ? await tx.attendanceForm.findMany({ where: { activityId, formType: { in: ["SEMINAR_KIT", "CHECKIN"] }, enabled: true }, select: { id: true, formType: true, location: true, auxWindows: { select: { localDate: true, endLocalDate: true, startTime: true, endTime: true, status: true } } }, orderBy: { formType: "desc" } }) : [];
     const auxItems: CatalogItem[] = auxForms.map((f) => {
@@ -116,7 +120,7 @@ export async function documentCatalog(activityId: string): Promise<DocumentCatal
       else if (kind === "PENGAJAR" && sections === 0) reason = "Belum ada pengajar yang ditugaskan pada sesi mana pun.";
       return {
         kind,
-        label: DOCUMENT_KIND_LABEL[kind],
+        label: kind === "UMUM" && narasumberEnabled ? "Daftar Hadir Peserta" : DOCUMENT_KIND_LABEL[kind],
         sections,
         sessions: active.length,
         available: reason === null,
@@ -148,6 +152,8 @@ export type DocumentCenterItem = {
   teacherDays: number;
   /** M6.1: form pendukung aktif. */
   auxKinds: Array<"SEMINAR_KIT" | "CHECKIN">;
+  /** M9.4.1: FGD dengan Daftar Hadir Narasumber aktif. */
+  hasNarasumber: boolean;
 };
 export type DocumentCenterResult = { items: DocumentCenterItem[]; total: number; page: number; pageSize: number; pageCount: number };
 
@@ -211,13 +217,16 @@ export async function documentCenter(query: DocumentCenterQuery): Promise<Docume
           GROUP BY s."activity_id"`
       : [];
     const statOf = new Map(stats.map((r) => [r.activity_id, r]));
-    const auxRows = ids.length ? await tx.attendanceForm.findMany({ where: { activityId: { in: ids }, formType: { in: ["SEMINAR_KIT", "CHECKIN"] }, enabled: true }, select: { activityId: true, formType: true } }) : [];
+    const extraForms = ids.length
+      ? await tx.attendanceForm.findMany({ where: { activityId: { in: ids }, formType: { in: ["SEMINAR_KIT", "CHECKIN", "NARASUMBER"] }, enabled: true }, select: { activityId: true, formType: true } })
+      : [];
     return {
       items: acts.map((a) => {
         const st = statOf.get(a.id);
         const start = a.startDate ? iso(a.startDate) : null;
         const end = a.endDate ? iso(a.endDate) : null;
         const phase: DocumentCenterStatus = a.status === "FINAL" ? "FINAL" : start && today < start ? "TERJADWAL" : end && today > end ? "SELESAI" : "BERLANGSUNG";
+        const mine = extraForms.filter((x) => x.activityId === a.id);
         return {
           id: a.id,
           name: a.name,
@@ -232,7 +241,8 @@ export async function documentCenter(query: DocumentCenterQuery): Promise<Docume
           sessions: Number(st?.sessions ?? 0),
           days: Number(st?.days ?? 0),
           teacherDays: Number(st?.teacher_days ?? 0),
-          auxKinds: auxRows.filter((x) => x.activityId === a.id).map((x) => x.formType as "SEMINAR_KIT" | "CHECKIN").sort((x) => (x === "SEMINAR_KIT" ? -1 : 1)),
+          auxKinds: mine.filter((x) => x.formType === "SEMINAR_KIT" || x.formType === "CHECKIN").map((x) => x.formType as "SEMINAR_KIT" | "CHECKIN").sort((x) => (x === "SEMINAR_KIT" ? -1 : 1)),
+          hasNarasumber: mine.some((x) => x.formType === "NARASUMBER"),
         };
       }),
       total,
@@ -298,11 +308,12 @@ async function loadSnapshotTx(tx: Tx, now: Date, activityId: string, kind: Docum
     if (a.documentsClearedAt) throw new AppError("DOCUMENT_UNAVAILABLE", { message: CLEARED_REASON });
     // M7: kegiatan FINAL hanya melayani arsip final (byte tetap) — PDF dinamis tidak dibentuk ulang.
     if (a.status === "FINAL") throw new AppError("DOCUMENT_UNAVAILABLE", { message: "Kegiatan sudah final. Unduh arsip final pada tab Dokumen." });
-    const allowed: DocumentKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"] : ["UMUM"];
+    const allowed: DocumentKind[] = a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR", "SEMINAR_KIT", "CHECKIN"] : ["UMUM", "NARASUMBER"];
     if (!allowed.includes(kind)) throw new AppError("VALIDATION_FAILED", { message: "Jenis dokumen tidak sesuai dengan kegiatan." });
     const aux = isAuxKind(kind);
-    const form = await tx.attendanceForm.findFirst({ where: { activityId, formType: kind, ...(aux ? { enabled: true } : {}) }, select: { id: true, location: true } });
-    if (!form) throw new AppError(aux ? "DOCUMENT_UNAVAILABLE" : "NOT_FOUND", { message: aux ? "Form tidak aktif pada kegiatan ini." : "Daftar hadir tidak ditemukan." });
+    const optional = aux || kind === "NARASUMBER";
+    const form = await tx.attendanceForm.findFirst({ where: { activityId, formType: kind, ...(optional ? { enabled: true } : {}) }, select: { id: true, location: true } });
+    if (!form) throw new AppError(optional ? "DOCUMENT_UNAVAILABLE" : "NOT_FOUND", { message: kind === "NARASUMBER" ? "Daftar hadir Narasumber tidak aktif pada kegiatan ini." : aux ? "Form tidak aktif pada kegiatan ini." : "Daftar hadir tidak ditemukan." });
     // M6.1: form pendukung memakai roster PESERTA bersama.
     const rosterForm = aux ? await tx.attendanceForm.findFirst({ where: { activityId, formType: "PESERTA" }, select: { id: true } }) : form;
     if (!rosterForm) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan." });
@@ -415,7 +426,7 @@ async function loadSnapshotTx(tx: Tx, now: Date, activityId: string, kind: Docum
 
 /** Nama berkas ASCII aman header (tanpa identitas orang): jenis + nama kegiatan ternormalisasi + tanggal + orientasi. */
 export function documentFileName(kind: DocumentKind, activityName: string, startDate: string | null, orientation: Orientation, activityId: string): string {
-  const label = kind === "PESERTA" ? "Peserta" : kind === "PENGAJAR" ? "Pengajar" : kind === "SEMINAR_KIT" ? "Penerimaan-Seminar-Kit" : kind === "CHECKIN" ? "Check-in" : "Kegiatan";
+  const label = kind === "PESERTA" ? "Peserta" : kind === "PENGAJAR" ? "Pengajar" : kind === "NARASUMBER" ? "Narasumber" : kind === "SEMINAR_KIT" ? "Penerimaan-Seminar-Kit" : kind === "CHECKIN" ? "Check-in" : "Kegiatan";
   const slug =
     activityName
       .normalize("NFKD")

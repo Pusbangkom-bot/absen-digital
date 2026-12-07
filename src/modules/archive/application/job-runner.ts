@@ -201,7 +201,7 @@ async function commit(job: Claimed, owner: string, snapshotAt: Date): Promise<"S
       const versionNo = (prev._max.versionNo ?? 0) + 1;
       const voided = await tx.attendanceRecord.findMany({ where: { activityId: job.activity_id, status: "VOIDED" }, select: { id: true }, orderBy: { id: "asc" } });
       const active = await tx.attendanceRecord.count({ where: { activityId: job.activity_id, status: "ACTIVE" } });
-      const order = (k: string) => ["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"].indexOf(k);
+      const order = (k: string) => ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"].indexOf(k);
       const docs = staged.sort((x, y) => order(x.kind) - order(y.kind) || x.orientation.localeCompare(y.orientation)).map((d) => ({ kind: d.kind, orientation: d.orientation, sha256: d.sha256, bytes: d.byteSize, pages: d.pageCount, rows: d.rowCount, signatures: d.signatureCount, renderMs: d.renderMs }));
       // Manifest privat (tanpa NIP/nama/TTD): versi sumber, hash input/output, referensi catatan dibatalkan (tidak dicetak).
       const manifest = {

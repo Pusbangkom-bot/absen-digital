@@ -19,7 +19,7 @@ type Job = { id: string; status: "QUEUED" | "RUNNING" | "VERIFYING" | "SUCCEEDED
 type Data = { readiness: Readiness; job: Job | null; pdfEngine?: PdfEngine };
 
 const ACTIVE = ["QUEUED", "RUNNING", "VERIFYING"];
-const KIND: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", SEMINAR_KIT: "Seminar Kit", CHECKIN: "Check-in" };
+const KIND: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Narasumber", SEMINAR_KIT: "Seminar Kit", CHECKIN: "Check-in" };
 const TAB_LABEL: Record<Tab, string> = { jadwal: "Buka Jadwal", absensi: "Buka QR & Absensi", monitoring: "Buka Monitoring", pengaturan: "Buka Pengaturan", dokumen: "Buka Dokumen" };
 const WIB = 7 * 3600_000;
 const tanggalWib = (iso: string) => tanggal(new Date(new Date(iso).getTime() + WIB).toISOString().slice(0, 10));

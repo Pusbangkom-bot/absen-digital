@@ -117,7 +117,7 @@ const MAX_EVENTS = 200;
 
 /** Riwayat read-only satu sesi (semua daftar hadirnya). Tanpa PII. */
 export async function gateHistory(activityId: string, sessionId: string): Promise<GateHistory> {
-  const a = await db().activity.findFirst({ where: { id: activityId, deletedAt: null }, select: { status: true, createdAt: true, forms: { select: { id: true, formType: true, openBeforeMin: true, closeAfterMin: true } } } });
+  const a = await db().activity.findFirst({ where: { id: activityId, deletedAt: null }, select: { status: true, createdAt: true, forms: { select: { id: true, formType: true, enabled: true, openBeforeMin: true, closeAfterMin: true } } } });
   if (!a) throw new AppError("NOT_FOUND", { message: "Kegiatan tidak ditemukan." });
   const s = await db().session.findFirst({ where: { id: sessionId, activityId }, include: { policies: true } });
   if (!s) throw new AppError("NOT_FOUND", { message: "Sesi tidak ditemukan pada kegiatan ini." });
@@ -126,9 +126,10 @@ export async function gateHistory(activityId: string, sessionId: string): Promis
     db().$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`,
   ]);
   const now = nowRow[0]!.now;
-  const order = ["PESERTA", "PENGAJAR", "UMUM"];
+  const order = ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"];
   // Sesi yang dibuat setelah migrasi M6 memiliki since = waktu pembuatan → tidak ada periode tak diketahui.
   const priorUnknown = s.createdAt.getTime() < s.gateHistorySince.getTime() - 1_000;
+  const relevantForms = a.forms.filter((f) => (f.formType === "NARASUMBER" ? f.enabled : true));
   return {
     sessionId: s.id,
     title: s.title,
@@ -138,7 +139,7 @@ export async function gateHistory(activityId: string, sessionId: string): Promis
     since: s.gateHistorySince.toISOString(),
     priorUnknown,
     now: now.toISOString(),
-    forms: [...a.forms]
+    forms: [...relevantForms]
       .sort((x, y) => order.indexOf(x.formType) - order.indexOf(y.formType))
       .map((f) => {
         const p = s.policies.find((x) => x.formId === f.id) ?? null;

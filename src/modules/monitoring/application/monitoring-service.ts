@@ -12,7 +12,7 @@ import { AppError } from "@/shared/errors";
 import { aggregate, availability, cellStatus, metrics, pollInterval, type Availability, type CellStatus, type Metrics } from "../domain/metrics";
 
 type Tx = Prisma.TransactionClient;
-type FormType = "PESERTA" | "PENGAJAR" | "UMUM";
+type FormType = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER";
 type ActivityStatus = "DRAF" | "DIPUBLIKASIKAN" | "FINAL";
 export type Actor = { sessionId: string | null; requestId?: string | null };
 
@@ -58,8 +58,8 @@ type SessionRow = {
 
 async function loadStructure(tx: Tx, activityIds: string[]) {
   const [forms, sessions] = await Promise.all([
-    // Metrik PEMBELAJARAN/absensi utama: hanya form & sesi utama (M6.1: form pendukung dipantau terpisah).
-    tx.attendanceForm.findMany({ where: { activityId: { in: activityIds }, formType: { in: ["PESERTA", "PENGAJAR", "UMUM"] } }, select: { id: true, activityId: true, formType: true, openBeforeMin: true, closeAfterMin: true } }),
+    // Metrik PEMBELAJARAN/absensi utama: hanya form utama AKTIF (M6.1: form pendukung dipantau terpisah; M9.4.1: NARASUMBER opsional pada FGD).
+    tx.attendanceForm.findMany({ where: { activityId: { in: activityIds }, formType: { in: ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"] }, enabled: true }, select: { id: true, activityId: true, formType: true, openBeforeMin: true, closeAfterMin: true } }),
     tx.session.findMany({
       where: { activityId: { in: activityIds }, auxFormId: null },
       select: { id: true, activityId: true, localDate: true, endLocalDate: true, startTime: true, endTime: true, startsAt: true, endsAt: true, title: true, status: true, policies: { select: { formId: true, mode: true, openBeforeMin: true, closeAfterMin: true } } },
@@ -348,7 +348,7 @@ export type ActivityMonitoringQuery = {
 export type ActivityMonitoring = {
   asOf: string;
   pollMs: number;
-  activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; status: ActivityStatus; organizerName: string | null; startDate: string | null; endDate: string | null; allowOther: boolean };
+  activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; categoryCode: string; status: ActivityStatus; organizerName: string | null; startDate: string | null; endDate: string | null; allowOther: boolean };
   formTypes: FormType[];
   formType: FormType;
   sessions: SessionSummary[];
@@ -368,7 +368,7 @@ export const MATRIX_COLS = 6;
 export const MATRIX_COLS_MAX = 8;
 
 async function liveActivity(tx: Tx, id: string) {
-  const a = await tx.activity.findFirst({ where: { id, deletedAt: null }, select: { id: true, name: true, kind: true, status: true, organizerName: true, startDate: true, endDate: true, allowOther: true } });
+  const a = await tx.activity.findFirst({ where: { id, deletedAt: null }, select: { id: true, name: true, kind: true, status: true, organizerName: true, startDate: true, endDate: true, allowOther: true, category: { select: { code: true } } } });
   if (!a) throw new AppError("NOT_FOUND", { message: "Kegiatan tidak ditemukan." });
   if (a.status === "DRAF") throw new AppError("VALIDATION_FAILED", { message: "Monitoring tersedia setelah kegiatan dipublikasikan." });
   return a;
@@ -383,7 +383,11 @@ export async function activityMonitoring(activityId: string, query: ActivityMoni
   return snapshot(async (tx, now) => {
     const a = await liveActivity(tx, activityId);
     const { forms, sessions } = await loadStructure(tx, [a.id]);
-    const formTypes = (a.kind === "PELATIHAN" ? ["PESERTA", "PENGAJAR"] : ["UMUM"]) as FormType[];
+    const order: FormType[] = ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER"];
+    const formTypes = forms
+      .map((f) => f.formType)
+      .sort((x, y) => order.indexOf(x) - order.indexOf(y));
+    if (!formTypes.length) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan." });
     const formType = query.formType && formTypes.includes(query.formType) ? query.formType : formTypes[0]!;
     const form = forms.find((f) => f.formType === formType);
     if (!form) throw new AppError("NOT_FOUND", { message: "Daftar hadir tidak ditemukan." });
@@ -415,7 +419,7 @@ export async function activityMonitoring(activityId: string, query: ActivityMoni
     const result: ActivityMonitoring = {
       asOf: now.toISOString(),
       pollMs: pollInterval({ anyOpen: summaries.some((s) => s.open), final: a.status === "FINAL" }),
-      activity: { id: a.id, name: a.name, kind: a.kind, status: a.status, organizerName: a.organizerName, startDate: a.startDate ? iso(a.startDate) : null, endDate: a.endDate ? iso(a.endDate) : null, allowOther: a.allowOther },
+      activity: { id: a.id, name: a.name, kind: a.kind, categoryCode: a.category.code, status: a.status, organizerName: a.organizerName, startDate: a.startDate ? iso(a.startDate) : null, endDate: a.endDate ? iso(a.endDate) : null, allowOther: a.allowOther },
       formTypes,
       formType,
       sessions: summaries,

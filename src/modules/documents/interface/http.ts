@@ -4,7 +4,7 @@ import { z } from "zod";
 /** Allowlist parameter dokumen (M6). Server tidak menerima HTML, URL aset, atau nama berkas dari klien. */
 export const downloadBody = z
   .object({
-    kind: z.enum(["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"]),
+    kind: z.enum(["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"]),
     orientation: z.enum(["portrait", "landscape"]).default("portrait"),
   })
   .strict();

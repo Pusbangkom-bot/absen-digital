@@ -251,8 +251,8 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
     binaryArchiveVersions: await count("SELECT count(*)::int AS n FROM document_archive_version WHERE COALESCE(manifest->>'archiveMode', 'binary') <> 'snapshot'"),
     binaryArchiveDocs: await count("SELECT count(*)::int AS n FROM document_archive"),
     binaryArchiveBlobs: await count("SELECT count(*)::int AS n FROM document_archive_blob"),
-    masterPersonsInternal: await count("SELECT count(*)::int AS n FROM person WHERE kind = 'INTERNAL' AND deleted_at IS NULL"),
-    masterPersonsExternal: await count("SELECT count(*)::int AS n FROM person WHERE kind = 'EXTERNAL' AND deleted_at IS NULL"),
+    masterPersonsInternal: await count("SELECT count(*)::int AS n FROM person WHERE kind = 'INTERNAL' AND status = 'ACTIVE'"),
+    masterPersonsExternal: await count("SELECT count(*)::int AS n FROM person WHERE kind = 'EXTERNAL' AND status = 'ACTIVE'"),
     masterWorkUnits: await count("SELECT count(*)::int AS n FROM work_unit"),
     masterOrganizers: await count("SELECT count(*)::int AS n FROM organizer_unit"),
     auditLogTotal: await count("SELECT count(*)::int AS n FROM audit_log"),
@@ -278,6 +278,9 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
   const needsDbReplacement =
     byCleanupPath.BLOCKED_BY_IMMUTABLE_ARCHIVE_USE_DB_REPLACEMENT > 0 ||
     byCleanupPath.BLOCKED_BY_ACTIVE_RECORDS_USE_DB_REPLACEMENT > 0 ||
+    relationsInventory.snapshotArchiveVersions > 0 ||
+    relationsInventory.binaryArchiveVersions > 0 ||
+    relationsInventory.attendanceActive > 0 ||
     relationsInventory.auditLogSeedVolume > 0;
 
   const recommendedStrategy =

@@ -5,6 +5,7 @@ export {
   updateInfo,
   changeCategory,
   setOptions,
+  setNarasumberEnabled,
   setFormTolerance,
   deleteDraft,
   deletePreview,

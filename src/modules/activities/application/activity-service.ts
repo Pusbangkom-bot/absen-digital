@@ -24,8 +24,8 @@ async function categoryId(client: Tx | ReturnType<typeof db>, code: CategoryCode
   return { id: c.id, kind: c.kind };
 }
 
-async function createForms(tx: Tx, activityId: string, kind: ActivityKind, tolerance?: Partial<Record<FormType, { before: number; after: number }>>) {
-  for (const formType of formTypesFor(kind)) {
+async function createForms(tx: Tx, activityId: string, kind: ActivityKind, categoryCode?: CategoryCode, tolerance?: Partial<Record<FormType, { before: number; after: number }>>) {
+  for (const formType of formTypesFor(kind, categoryCode)) {
     const t = tolerance?.[formType];
     await tx.attendanceForm.create({ data: { activityId, formType, token: generateFormToken(), openBeforeMin: t?.before ?? 0, closeAfterMin: t?.after ?? 0 } });
   }
@@ -42,7 +42,7 @@ export async function createDraft(input: { createKey: string; categoryCode: Cate
     const id = await db().$transaction(async (tx) => {
       const c = await categoryId(tx, input.categoryCode);
       const a = await tx.activity.create({ data: { createKey: input.createKey, categoryId: c.id, kind: c.kind, wizardStep: 1 }, select: { id: true } });
-      await createForms(tx, a.id, c.kind);
+      await createForms(tx, a.id, c.kind, input.categoryCode);
       await audit(tx, actor, { action: "activity.draft.create", activityId: a.id, entityType: "activity", entityId: a.id, changes: { category: input.categoryCode, kind: c.kind } });
       return a.id;
     }, TX_OPTS);
@@ -87,7 +87,9 @@ export type ActivityDetail = {
   forms: FormView[];
   /** M6.1: form administrasi pendukung yang pernah diaktifkan (aktif/nonaktif) + kesiapan. */
   auxForms: AuxFormSummary[];
-  counts: { participants: number; teachers: number; sessions: number; cancelledSessions: number; others: number };
+  /** M9.4.1: status daftar hadir Narasumber khusus FGD (aktif default pada FGD baru, dapat dinonaktifkan bila belum ada catatan). */
+  narasumber: { supported: boolean; enabled: boolean; formId: string | null; count: number; activeRecords: number; hasEvidence: boolean };
+  counts: { participants: number; teachers: number; speakers: number; sessions: number; cancelledSessions: number; others: number };
   timeLabel: TimeLabel | null;
   todayWib: string;
   /** M7: tujuan kegiatan & siklus final. */
@@ -115,13 +117,19 @@ export async function getActivity(id: string): Promise<ActivityDetail> {
   ]);
   const rc = (t: FormType) => roster.find((r) => r.formType === t)?._count._all ?? 0;
   const today = wibDate(now);
+  const disp = displayCategory(a.category.code, a.activityForm);
+  const nsForm = a.forms.find((f) => f.formType === "NARASUMBER") ?? null;
+  const [nsActiveRecs, nsAnyRecs] = nsForm
+    ? await Promise.all([
+        db().attendanceRecord.count({ where: { formId: nsForm.id, status: "ACTIVE" } }),
+        db().attendanceRecord.count({ where: { formId: nsForm.id } }),
+      ])
+    : [0, 0];
+  const mainFormOrder = (t: string) => (t === "PESERTA" || t === "UMUM" ? 0 : t === "PENGAJAR" || t === "NARASUMBER" ? 1 : 2);
   return {
     id: a.id,
     kind: a.kind,
-    category: (() => {
-      const d = displayCategory(a.category.code, a.activityForm);
-      return { code: d.code, name: d.name, sourceCode: a.category.code, sourceName: a.category.name, form: d.form, label: categoryLabel(a.category.code, a.activityForm), legacy: d.legacy };
-    })(),
+    category: { code: disp.code, name: disp.name, sourceCode: a.category.code, sourceName: a.category.name, form: disp.form, label: categoryLabel(a.category.code, a.activityForm), legacy: disp.legacy },
     activityForm: a.activityForm,
     name: a.name,
     organizer: a.organizer ? { id: a.organizer.id, name: a.organizer.name, active: a.organizer.isActive } : null,
@@ -142,11 +150,23 @@ export async function getActivity(id: string): Promise<ActivityDetail> {
     trial: a.trialMarkedAt ? { source: a.trialSource as "ADMIN_NO_RECORDS" | "PO_AUTHORIZATION", markedAt: a.trialMarkedAt.toISOString() } : null,
     cleared: !!a.documentsClearedAt,
     finalVersionNo: a.finalVersionNo,
-    forms: a.forms.filter((f) => !isAuxForm(f.formType)).map((f) => ({ id: f.id, type: f.formType as MainFormType, openBeforeMin: f.openBeforeMin, closeAfterMin: f.closeAfterMin, version: f.version })),
+    forms: a.forms
+      .filter((f) => !isAuxForm(f.formType) && f.enabled)
+      .sort((x, y) => mainFormOrder(x.formType) - mainFormOrder(y.formType))
+      .map((f) => ({ id: f.id, type: f.formType as MainFormType, openBeforeMin: f.openBeforeMin, closeAfterMin: f.closeAfterMin, version: f.version })),
     auxForms: a.kind === "PELATIHAN" ? await auxSummaries(db(), id) : [],
+    narasumber: {
+      supported: a.kind === "NONPELATIHAN" && disp.code === "FGD",
+      enabled: Boolean(nsForm?.enabled),
+      formId: nsForm?.id ?? null,
+      count: rc("NARASUMBER"),
+      activeRecords: nsActiveRecs,
+      hasEvidence: nsAnyRecs > 0,
+    },
     counts: {
       participants: a.kind === "PELATIHAN" ? rc("PESERTA") : rc("UMUM"),
       teachers: rc("PENGAJAR"),
+      speakers: nsForm?.enabled ? rc("NARASUMBER") : 0,
       others: await db().rosterEntry.count({ where: { activityId: id, status: "ACTIVE", origin: "LAINNYA" } }),
       sessions: sessions.find((s) => s.status === "ACTIVE")?._count._all ?? 0,
       cancelledSessions: sessions.find((s) => s.status === "CANCELLED")?._count._all ?? 0,
@@ -267,6 +287,7 @@ export async function changeCategory(id: string, version: number, code: Category
     if (a.status !== "DRAF") throw new AppError("VALIDATION_FAILED", { message: "Jenis kegiatan terkunci setelah dipublikasikan. Buat kegiatan baru bila perlu." });
     const c = await categoryId(tx, code);
     const kindChanged = c.kind !== a.kind;
+    let reset = kindChanged;
     if (kindChanged) {
       const [roster, sessions] = await Promise.all([tx.rosterEntry.count({ where: { activityId: id } }), tx.session.count({ where: { activityId: id } })]);
       if ((roster > 0 || sessions > 0) && !confirmReset) {
@@ -276,15 +297,39 @@ export async function changeCategory(id: string, version: number, code: Category
         });
       }
       await deleteDraftChildren(tx, id);
-      await createForms(tx, id, c.kind);
+    } else if (code !== "FGD") {
+      // Nonpelatihan FGD → nonpelatihan lain (DRAF): bersihkan form NARASUMBER sebelum ubah kategori (trigger DB).
+      const ns = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: id, formType: "NARASUMBER" } }, select: { id: true } });
+      if (ns) {
+        const nsRoster = await tx.rosterEntry.count({ where: { formId: ns.id } });
+        if (nsRoster > 0 && !confirmReset) {
+          throw new AppError("VALIDATION_FAILED", {
+            message: `Mengganti kategori keluar dari FGD akan menghapus ${nsRoster} entri daftar narasumber pada draf ini. Konfirmasi untuk melanjutkan.`,
+            fields: { category: "CONFIRM_RESET" },
+          });
+        }
+        await tx.sessionFormPolicy.deleteMany({ where: { formId: ns.id } });
+        await tx.rosterEntry.deleteMany({ where: { formId: ns.id } });
+        await tx.attendanceForm.delete({ where: { id: ns.id } });
+        reset = nsRoster > 0;
+      }
     }
     const r = await tx.activity.update({
       where: { id },
       data: { categoryId: c.id, kind: c.kind, ...(code !== "LAINNYA" ? { activityForm: null } : {}), ...(kindChanged ? { attendanceMode: null, allowOther: false } : {}), version: { increment: 1 } },
       select: { version: true },
     });
-    await audit(tx, actor, { action: "activity.draft.category", activityId: id, entityType: "activity", entityId: id, changes: { category: code, kindChanged, reset: kindChanged } });
-    return { version: r.version, reset: kindChanged };
+    if (kindChanged) {
+      await createForms(tx, id, c.kind, code);
+    } else if (code === "FGD") {
+      // Nonpelatihan lain → FGD (DRAF): bentuk daftar hadir NARASUMBER aktif default bila belum ada.
+      const existingNs = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: id, formType: "NARASUMBER" } }, select: { id: true } });
+      if (!existingNs) {
+        await tx.attendanceForm.create({ data: { activityId: id, formType: "NARASUMBER", token: generateFormToken() } });
+      }
+    }
+    await audit(tx, actor, { action: "activity.draft.category", activityId: id, entityType: "activity", entityId: id, changes: { category: code, kindChanged, reset } });
+    return { version: r.version, reset };
   }, TX_OPTS);
 }
 
@@ -319,6 +364,53 @@ export async function setOptions(id: string, version: number, opts: { attendance
     const r = await tx.activity.update({ where: { id }, data: { ...data, version: { increment: 1 } }, select: { version: true } });
     await audit(tx, actor, { action: "activity.options", activityId: id, entityType: "activity", entityId: id, changes: { ...opts, after_publish: a.status === "DIPUBLIKASIKAN" } });
     return { version: r.version };
+  }, TX_OPTS);
+}
+
+/**
+ * M9.4.1 — Aktifkan / nonaktifkan Daftar Hadir Narasumber pada kegiatan kategori FGD.
+ * - Aktif default untuk FGD baru; dapat dinonaktifkan bila belum memiliki catatan kehadiran.
+ * - Token QR dipertahankan saat dinonaktifkan & diaktifkan kembali (tidak pernah didaur ulang).
+ * - FGD lama tanpa form NARASUMBER dapat mengaktifkannya secara eksplisit tanpa memengaruhi FGD lama lain.
+ */
+export async function setNarasumberEnabled(id: string, version: number, enabled: boolean, actor: Actor): Promise<{ version: number; enabled: boolean; formId: string | null }> {
+  return db().$transaction(async (tx) => {
+    const a = await lockActivity(tx, id, version);
+    if (a.status !== "DRAF" && a.status !== "DIPUBLIKASIKAN") {
+      throw new AppError("VALIDATION_FAILED", { message: "Kegiatan final tidak dapat diubah." });
+    }
+    const cat = await tx.activity.findUniqueOrThrow({ where: { id }, select: { kind: true, category: { select: { code: true } } } });
+    const disp = displayCategory(cat.category.code, null);
+    if (cat.kind !== "NONPELATIHAN" || disp.code !== "FGD") {
+      throw new AppError("VALIDATION_FAILED", { message: "Daftar hadir Narasumber hanya tersedia untuk kegiatan kategori FGD." });
+    }
+    const existing = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: id, formType: "NARASUMBER" } }, select: { id: true, enabled: true } });
+    let formId: string | null = existing?.id ?? null;
+    if (enabled) {
+      if (existing) {
+        if (!existing.enabled) {
+          await tx.attendanceForm.update({ where: { id: existing.id }, data: { enabled: true, version: { increment: 1 } } });
+        }
+      } else {
+        const created = await tx.attendanceForm.create({ data: { activityId: id, formType: "NARASUMBER", token: generateFormToken() }, select: { id: true } });
+        formId = created.id;
+      }
+    } else if (existing && existing.enabled) {
+      const recCount = await tx.attendanceRecord.count({ where: { formId: existing.id } });
+      if (recCount > 0) {
+        throw new AppError("IN_USE", { message: "Daftar hadir Narasumber sudah memiliki catatan kehadiran sehingga tidak dapat dinonaktifkan. Riwayat tetap tersimpan." });
+      }
+      await tx.attendanceForm.update({ where: { id: existing.id }, data: { enabled: false, version: { increment: 1 } } });
+    }
+    const r = await tx.activity.update({ where: { id }, data: { version: { increment: 1 } }, select: { version: true } });
+    await audit(tx, actor, {
+      action: "activity.narasumber.toggle",
+      activityId: id,
+      entityType: "attendance_form",
+      entityId: formId ?? id,
+      changes: { enabled, after_publish: a.status === "DIPUBLIKASIKAN" },
+    });
+    return { version: r.version, enabled, formId };
   }, TX_OPTS);
 }
 
@@ -507,21 +599,25 @@ export async function deleteActivity(id: string, version: number, reason: string
 // ── Publikasi ───────────────────────────────────────────────────────────────
 
 export async function publishSnapshot(client: Tx | ReturnType<typeof db>, id: string) {
-  const a0 = await client.activity.findFirst({ where: { id, ...LIVE }, include: { organizer: { select: { id: true, isActive: true } }, forms: { select: { formType: true, openBeforeMin: true, closeAfterMin: true } } } });
+  const a0 = await client.activity.findFirst({ where: { id, ...LIVE }, include: { organizer: { select: { id: true, isActive: true } }, forms: { select: { formType: true, enabled: true, openBeforeMin: true, closeAfterMin: true } } } });
   if (!a0) throw new AppError("NOT_FOUND", { message: "Kegiatan tidak ditemukan." });
-  // M6.1: kesiapan publikasi hanya menilai daftar hadir UTAMA; form pendukung punya kesiapan per form.
-  const a = { ...a0, forms: a0.forms.filter((f) => !isAuxForm(f.formType)) };
+  // M6.1 & M9.4.1: kesiapan publikasi hanya menilai daftar hadir UTAMA yang aktif (`enabled: true`).
+  const a = { ...a0, forms: a0.forms.filter((f) => !isAuxForm(f.formType) && f.enabled) };
   const sessions = await client.session.findMany({
     where: { activityId: id, status: "ACTIVE", ...LEARNING },
     select: { id: true, localDate: true, endLocalDate: true, startTime: true, endTime: true, startsAt: true, endsAt: true, title: true, titleKey: true, _count: { select: { teachers: { where: { status: "ACTIVE" } } } }, policies: { select: { openBeforeMin: true, closeAfterMin: true } } },
   });
   const participants = await client.rosterEntry.count({ where: { activityId: id, status: "ACTIVE", formType: a.kind === "PELATIHAN" ? "PESERTA" : "UMUM" } });
+  const speakers = a.forms.some((f) => f.formType === "NARASUMBER")
+    ? await client.rosterEntry.count({ where: { activityId: id, status: "ACTIVE", formType: "NARASUMBER" } })
+    : 0;
   const tolB = Math.max(0, ...a.forms.map((f) => f.openBeforeMin), ...sessions.flatMap((s) => s.policies.map((p) => p.openBeforeMin ?? 0)));
   const tolA = Math.max(0, ...a.forms.map((f) => f.closeAfterMin), ...sessions.flatMap((s) => s.policies.map((p) => p.closeAfterMin ?? 0)));
   const cat = await client.activityCategory.findUniqueOrThrow({ where: { id: a.categoryId }, select: { code: true } });
   const disp = displayCategory(cat.code, a.activityForm);
   return evaluatePublish({
     kind: a.kind,
+    categoryCode: disp.code,
     name: a.name,
     activityFormRequired: disp.code === "LAINNYA" && !disp.form,
     organizer: a.organizer ? { id: a.organizer.id, active: a.organizer.isActive } : null,
@@ -533,6 +629,7 @@ export async function publishSnapshot(client: Tx | ReturnType<typeof db>, id: st
     forms: a.forms.map((f) => f.formType as MainFormType),
     sessions: sessions.map((s) => ({ id: s.id, localDate: dateOnly(s.localDate)!, endLocalDate: dateOnly(s.endLocalDate)!, startTime: s.startTime, endTime: s.endTime, startsAt: s.startsAt, endsAt: s.endsAt, title: s.title, titleKey: s.titleKey })),
     participants,
+    speakers,
     sessionsWithoutTeacher: a.kind === "PELATIHAN" ? sessions.filter((s) => s._count.teachers === 0).map((s) => s.id) : [],
     maxTolerance: { before: tolB, after: tolA },
     auxKitOverLimit: await auxKitOverLimit(client, id),

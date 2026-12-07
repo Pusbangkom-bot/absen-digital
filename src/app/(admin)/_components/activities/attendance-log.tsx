@@ -8,19 +8,20 @@ import { Modal } from "@/shared/ui/dialog";
 import { useAdminApi } from "../admin-context";
 import { hariTanggal, nf, Notice } from "./shared";
 
-type FormKey = "PESERTA" | "PENGAJAR" | "UMUM";
+type FormKey = "PESERTA" | "PENGAJAR" | "UMUM" | "NARASUMBER";
 type Row = { id: string; date: string; endDate: string; start: string; end: string; title: string | null; status: "ACTIVE" | "CANCELLED"; counts: Partial<Record<FormKey, number>>; viaOther: number };
 type Receipt = { id: string; name: string; unitName: string; recordedAtLabel: string; viaOther: boolean; addedAfterPublish: boolean; masterMatch: boolean; possibleDuplicate: boolean; gateManual: boolean; reopenedPast: boolean };
 
-const LABEL: Record<FormKey, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir" };
+const LABEL: Record<FormKey, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar Hadir", NARASUMBER: "Narasumber" };
 
 /**
  * Verifikasi fungsi M4 (read-only): jumlah catatan nyata per sesi & bukti penerimaan. Tanpa persentase, tanpa
  * tanda tangan, tanpa aksi koreksi — monitoring lengkap = M5, koreksi = M7.
  */
-export function AttendanceLog({ activityId, training, refreshKey }: { activityId: string; training: boolean; refreshKey: number }) {
+export function AttendanceLog({ activityId, training, hasNarasumber = false, refreshKey }: { activityId: string; training: boolean; hasNarasumber?: boolean; refreshKey: number }) {
   const api = useAdminApi();
-  const forms: FormKey[] = training ? ["PESERTA", "PENGAJAR"] : ["UMUM"];
+  const forms: FormKey[] = training ? ["PESERTA", "PENGAJAR"] : hasNarasumber ? ["UMUM", "NARASUMBER"] : ["UMUM"];
+  const colLabel = (f: FormKey) => (f === "UMUM" && hasNarasumber ? "Peserta" : LABEL[f]);
   const [data, setData] = React.useState<{ sessions: Row[]; total: number } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -76,7 +77,7 @@ export function AttendanceLog({ activityId, training, refreshKey }: { activityId
                   <tr>
                     <th scope="col" className="px-3 py-2 font-medium">Sesi</th>
                     {forms.map((f) => (
-                      <th key={f} scope="col" className="px-3 py-2 text-right font-medium">{LABEL[f]}</th>
+                      <th key={f} scope="col" className="px-3 py-2 text-right font-medium">{colLabel(f)}</th>
                     ))}
                     {!training ? <th scope="col" className="px-3 py-2 text-right font-medium">Via Lainnya</th> : null}
                   </tr>
@@ -96,7 +97,7 @@ export function AttendanceLog({ activityId, training, refreshKey }: { activityId
                         <td key={f} className="px-3 py-2 text-right">
                           <span className="inline-flex items-center gap-2">
                             <span className="tabular-nums font-medium text-fg" data-testid={`count-${f}`}>{nf.format(s.counts[f] ?? 0)}</span>
-                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => setOpen({ session: s, form: f })} disabled={!s.counts[f]} aria-label={`Lihat bukti ${LABEL[f]} ${s.title ?? ""} ${hariTanggal(s.date)}`}>
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => setOpen({ session: s, form: f })} disabled={!s.counts[f]} aria-label={`Lihat bukti ${colLabel(f)} ${s.title ?? ""} ${hariTanggal(s.date)}`}>
                               <Eye aria-hidden="true" />
                             </Button>
                           </span>
