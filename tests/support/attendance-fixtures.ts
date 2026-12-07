@@ -10,6 +10,11 @@ import { truncateEvidence } from "./evidence-reset";
 
 export const actor = { sessionId: null, requestId: "m4-fixture" };
 
+/** Tanggal WIB deterministik relatif terhadap jam saat uji berjalan (`YYYY-MM-DD`). */
+export function wibDaysFromNow(offsetDays: number): string {
+  return new Date(Date.now() + 7 * 3600_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Tanda tangan sintetis: kanvas transparan + goresan hitam; `seed` membuat goresan berbeda (hash berbeda). */
 export function signaturePng(seed = 1, w = 600, h = 200): Buffer {
   const px = new Uint8Array(w * h * 4);
@@ -36,6 +41,8 @@ export type Built = {
   formIds: Record<string, string>;
   sessions: Record<string, string>;
   entries: Record<string, string>;
+  /** Tanggal mulai/selesai kegiatan (`YYYY-MM-DD` WIB) untuk pemanggil uji yang menambah/mengubah sesi. */
+  dates?: { start: string; end: string };
 };
 
 async function ensureOrganizer(): Promise<string> {
@@ -61,7 +68,9 @@ export async function buildTraining(opts: { name?: string; start?: string; end?:
   const org = await ensureOrganizer();
   const { id } = await createDraft({ createKey: randomUUID(), categoryCode: "PELATIHAN" }, actor);
   const a = await getActivity(id);
-  await updateInfo(id, a.version, { name: opts.name ?? "Pelatihan Microsoft Office Lanjutan (Sintetis)", organizerId: org, startDate: opts.start ?? "2026-12-07", endDate: opts.end ?? "2026-12-08", location: "Ruang Sintetis" }, null, actor);
+  const startDate = opts.start ?? "2026-12-07";
+  const endDate = opts.end ?? "2026-12-08";
+  await updateInfo(id, a.version, { name: opts.name ?? "Pelatihan Microsoft Office Lanjutan (Sintetis)", organizerId: org, startDate, endDate, location: "Ruang Sintetis" }, null, actor);
   const entries: Record<string, string> = {};
   for (const [formType, list] of [["PESERTA", opts.participants], ["PENGAJAR", opts.teachers]] as const) {
     for (const p of list) {
@@ -77,7 +86,7 @@ export async function buildTraining(opts: { name?: string; start?: string; end?:
   if (opts.publish !== false) await publishActivity(id);
   const t = await tokensOf(id);
   if (opts.forceOpen) for (const sid of Object.values(sessions)) for (const fid of Object.values(t.formIds)) await setGatePolicy(id, sid, fid, { mode: "PAKSA_BUKA", reason: "Uji sintetis M4" }, actor);
-  return { id, ...t, sessions, entries };
+  return { id, ...t, sessions, entries, dates: { start: startDate, end: endDate } };
 }
 
 /** Nonpelatihan terpublikasi (SEKALI/HARIAN), Lainnya opsional, peserta manual. */
@@ -101,9 +110,17 @@ export async function buildNonTraining(opts: { name?: string; start: string; end
   return { id, ...t, sessions, entries };
 }
 
-/** Fixture docs `assets/fixtures/attendance-scenarios.json` (p1/p2 nama sama, g1/g2, s1–s4). */
+/**
+ * Fixture docs `assets/fixtures/attendance-scenarios.json` (p1/p2 nama sama, g1/g2, s1–s4).
+ * Memakai tanggal relatif di masa depan (+7/+8 hari WIB) agar deterministik di tanggal apa pun
+ * saat `forceOpen = false` (seluruh sesi dijamin BELUM_DIBUKA tanpa tergantung jam sistem host).
+ */
 export async function buildScenarioFixture(forceOpen = true): Promise<Built> {
+  const day1 = wibDaysFromNow(7);
+  const day2 = wibDaysFromNow(8);
   return buildTraining({
+    start: day1,
+    end: day2,
     participants: [
       { key: "p1", name: "Peserta Simulasi A", institution: "Instansi Fiktif" },
       { key: "p2", name: "Peserta Simulasi A", institution: "Instansi Fiktif Lain" },
@@ -113,10 +130,10 @@ export async function buildScenarioFixture(forceOpen = true): Promise<Built> {
       { key: "g2", name: "Pengajar Simulasi B", position: "Pengajar Simulasi" },
     ],
     sessions: [
-      { key: "s1", date: "2026-12-07", start: "08:00", end: "10:15", title: "Mapel A", teachers: ["g1"] },
-      { key: "s2", date: "2026-12-07", start: "10:30", end: "12:00", title: "Mapel B", teachers: ["g1", "g2"] },
-      { key: "s3", date: "2026-12-07", start: "13:00", end: "15:15", title: "Mapel C", teachers: ["g2"] },
-      { key: "s4", date: "2026-12-08", start: "08:00", end: "10:15", title: "Mapel A", teachers: ["g1"] },
+      { key: "s1", date: day1, start: "08:00", end: "10:15", title: "Mapel A", teachers: ["g1"] },
+      { key: "s2", date: day1, start: "10:30", end: "12:00", title: "Mapel B", teachers: ["g1", "g2"] },
+      { key: "s3", date: day1, start: "13:00", end: "15:15", title: "Mapel C", teachers: ["g2"] },
+      { key: "s4", date: day2, start: "08:00", end: "10:15", title: "Mapel A", teachers: ["g1"] },
     ],
     forceOpen,
   });

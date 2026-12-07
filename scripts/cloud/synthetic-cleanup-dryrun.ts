@@ -4,9 +4,11 @@
  * KONTRAK KEAMANAN KETAT:
  * - 100% READ-ONLY (`SET default_transaction_read_only = on`). TIDAK PERNAH menjalankan DELETE, UPDATE,
  *   TRUNCATE, DROP, reset, maupun penghapusan proyek cloud.
- * - Klasifikasi kegiatan menggunakan kombinasi fingerprint struktural `SYNTHETIC_FIXTURES`, relasi form/sesi/aux,
- *   penanda `trial_marked_at`, dan provenance audit `seed-volume-v1-*` — BUKAN sekadar pencocokan kata "Sintetis".
- * - Data yang tidak terklasifikasi atau berpotensi aktual SELALU dilindungi (fail-closed).
+ * - Klasifikasi kegiatan mensyaratkan kombinasi fingerprint struktural `SYNTHETIC_FIXTURES` DAN provenance spesifik
+ *   terhadap kegiatan terkait (`audit_log.activity_id` milik kegiatan dengan `request_id = 'm4-fixture'`, lokasi
+ *   `"Ruang Sintetis"`, dan roster sintetis spesifik kegiatan) — BUKAN sekadar nama kegiatan atau audit seed global.
+ * - Tidak ada penghapusan otomatis untuk data yang belum terklasifikasi (`ACTUAL_OR_UNCLASSIFIED`) maupun kandidat
+ *   review manual (`CANDIDATE_MANUAL_UAT`) — seluruhnya dilindungi fail-closed.
  * - Tidak pernah mengakali trigger immutability (`document_archive_version`, `attendance_signature`, `audit_log`).
  *
  * Penggunaan:
@@ -43,6 +45,7 @@ export type ActivityProbe = {
   deletedAt: string | null;
   trialMarkedAt: string | null;
   trialSource: string | null;
+  location: string | null;
   organizerName: string | null;
   enabledForms: string[];
   learningSessions: number;
@@ -53,7 +56,12 @@ export type ActivityProbe = {
   archiveVersionCount: number;
   snapshotArchiveCount: number;
   binaryArchiveCount: number;
+  /** Provenance spesifik kegiatan: apakah `audit_log` milik `activity_id` ini tercatat dibuat oleh seeder (`request_id = 'm4-fixture'`). */
+  hasActivitySeedAudit: boolean;
+  /** Catatan informasional: apakah `activity_id` ini menjadi referensi log volume `seed-volume-v1-*` (tidak cukup sebagai bukti klasifikasi tunggal). */
   hasSeedVolumeAudit: boolean;
+  /** Rasio roster aktif milik kegiatan ini yang cocok pola sintetis (manual/eksternal/Instansi Fiktif/nama Sintetis atau NIP sintetis). */
+  syntheticRosterRatio: number;
   syntheticNipRatio: number;
 };
 
@@ -74,13 +82,17 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Klasifikasi multi-sinyal berbasis provenance & struktur fixture (bukan sekadar pencocokan kata "Sintetis").
- * Fail-closed: bila tidak cocok penuh struktur fixture/trial, tidak pernah ditandai sebagai VERIFIED_SEED_FIXTURE.
+ * Klasifikasi multi-sinyal berbasis fingerprint struktural DAN provenance spesifik terhadap kegiatan terkait.
+ * Fail-closed: nama saja atau audit seed global (`seed-volume-v1-*`) TIDAK PERNAH cukup untuk `VERIFIED_SEED_FIXTURE`.
+ * Kegiatan tanpa provenance spesifik atau dengan struktur menyimpang tidak pernah diarahkan ke penghapusan otomatis.
  */
 export function classifyActivity(a: ActivityProbe): ClassifiedActivity {
   const reasons: string[] = [];
   let classification: ActivityClassification = "ACTUAL_OR_UNCLASSIFIED";
   let matchedFixtureKey: string | null = null;
+
+  const hasSpecificSeedProvenance =
+    a.hasActivitySeedAudit || (a.location === "Ruang Sintetis" && a.rosterCount > 0 && a.syntheticRosterRatio >= 0.99);
 
   const spec = SPEC_BY_NAME.get(a.name);
   if (spec) {
@@ -91,31 +103,45 @@ export function classifyActivity(a: ActivityProbe): ClassifiedActivity {
       ["enabledForms", sameSet(a.enabledForms, spec.enabledForms)],
       ["learningSessions", a.learningSessions === spec.learningSessions],
       ["auxWindows", sameSet(a.auxWindows, spec.auxWindows)],
+      ["rosterCount", a.rosterCount === spec.rosterCount],
     ];
     const allStructMatch = structChecks.every(([, ok]) => ok);
-    if (allStructMatch) {
+    if (allStructMatch && hasSpecificSeedProvenance) {
       classification = "VERIFIED_SEED_FIXTURE";
       matchedFixtureKey = spec.key;
-      reasons.push(`Cocok penuh fingerprint fixture M9.3 '${spec.key}' (jenis, kategori, form, sesi, jendela pendukung).`);
-      if (a.hasSeedVolumeAudit) reasons.push(`Terkait log volume audit '${VOLUME_AUDIT_PREFIX}*'.`);
+      reasons.push(`Cocok penuh fingerprint struktural fixture M9.3 '${spec.key}' (jenis, kategori, form, sesi, jendela pendukung, jumlah roster).`);
+      if (a.hasActivitySeedAudit) {
+        reasons.push("Provenance spesifik kegiatan terverifikasi melalui audit_log.activity_id dengan request_id='m4-fixture'.");
+      }
+      if (a.location === "Ruang Sintetis" && a.rosterCount > 0 && a.syntheticRosterRatio >= 0.99) {
+        reasons.push("Provenance spesifik kegiatan terverifikasi melalui lokasi 'Ruang Sintetis' dan 100% roster sintetis kegiatan.");
+      }
+      if (a.hasSeedVolumeAudit) {
+        reasons.push(`Info tambahan: dirujuk oleh log volume '${VOLUME_AUDIT_PREFIX}*' (tidak dipakai sebagai penentu klasifikasi).`);
+      }
+    } else if (allStructMatch && !hasSpecificSeedProvenance) {
+      classification = "CANDIDATE_MANUAL_UAT";
+      reasons.push(
+        `Nama & struktur mirip fixture '${spec.key}', tetapi TIDAK memiliki provenance spesifik kegiatan (tanpa audit seed kegiatan maupun bukti lokasi/roster sintetis penuh) — wajib review manual PO, tidak dihapus otomatis.`,
+      );
     } else {
       classification = "CANDIDATE_MANUAL_UAT";
       const mismatches = structChecks.filter(([, ok]) => !ok).map(([k]) => k);
-      reasons.push(`Nama mirip fixture '${spec.key}', tetapi struktur berbeda pada: ${mismatches.join(", ")} — wajib review PO.`);
+      reasons.push(`Nama mirip fixture '${spec.key}', tetapi struktur berbeda pada: ${mismatches.join(", ")} — wajib review PO, tidak dihapus otomatis.`);
     }
   } else if (a.trialMarkedAt && (a.trialSource === "ADMIN_NO_RECORDS" || a.trialSource === "PO_AUTHORIZATION")) {
     classification = "VERIFIED_TRIAL_ACTIVITY";
-    reasons.push(`Ditandai eksplisit sebagai kegiatan uji coba (${a.trialSource}).`);
+    reasons.push(`Ditandai eksplisit pada record kegiatan sebagai uji coba (${a.trialSource}).`);
   } else {
     const looksManualUat =
       /\b(uat|sintetis|simulasi|uji coba)\b/i.test(a.name) &&
-      (a.rosterCount === 0 || a.syntheticNipRatio >= 0.9 || /sintetis/i.test(a.organizerName ?? ""));
+      (a.hasActivitySeedAudit || a.syntheticRosterRatio >= 0.9 || a.syntheticNipRatio >= 0.9 || /sintetis/i.test(a.organizerName ?? ""));
     if (looksManualUat) {
       classification = "CANDIDATE_MANUAL_UAT";
-      reasons.push("Indikasi kegiatan uji manual PO (penamaan + pola roster/penyelenggara sintetis); wajib konfirmasi manual PO.");
+      reasons.push("Indikasi kegiatan uji manual PO berdasarkan penamaan + provenance kegiatan terkait; wajib konfirmasi manual PO (tidak pernah dihapus otomatis).");
     } else {
       classification = "ACTUAL_OR_UNCLASSIFIED";
-      reasons.push("Tidak cocok provenance seed/trial — dilindungi fail-closed sebagai data aktual / belum terklasifikasi.");
+      reasons.push("Tidak memiliki provenance seed/trial spesifik kegiatan — dilindungi fail-closed sebagai data aktual / belum terklasifikasi (dilarang dihapus otomatis).");
     }
   }
 
@@ -185,7 +211,7 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
     await c.query(`
       SELECT
         a.id, a.name, a.kind, cat.code AS category_code, a.activity_form, a.status,
-        a.deleted_at, a.trial_marked_at, a.trial_source, a.organizer_name,
+        a.deleted_at, a.trial_marked_at, a.trial_source, a.location, a.organizer_name,
         COALESCE((SELECT array_agg(af.form_type::text ORDER BY af.form_type) FROM attendance_form af WHERE af.activity_id = a.id AND af.enabled = true), ARRAY[]::text[]) AS enabled_forms,
         (SELECT count(*)::int FROM session s WHERE s.activity_id = a.id AND s.aux_form_id IS NULL AND s.status = 'ACTIVE') AS learning_sessions,
         COALESCE((SELECT array_agg(af.form_type::text ORDER BY af.form_type) FROM session s JOIN attendance_form af ON af.id = s.aux_form_id WHERE s.activity_id = a.id AND s.aux_form_id IS NOT NULL AND s.status = 'ACTIVE'), ARRAY[]::text[]) AS aux_windows,
@@ -195,7 +221,16 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
         (SELECT count(*)::int FROM document_archive_version dav WHERE dav.activity_id = a.id) AS archive_versions,
         (SELECT count(*)::int FROM document_archive_version dav WHERE dav.activity_id = a.id AND dav.manifest->>'archiveMode' = 'snapshot') AS snapshot_archives,
         (SELECT count(*)::int FROM document_archive da WHERE da.activity_id = a.id) AS binary_archives,
+        EXISTS(SELECT 1 FROM audit_log al WHERE al.activity_id = a.id AND al.request_id = 'm4-fixture') AS has_act_seed_audit,
         EXISTS(SELECT 1 FROM audit_log al WHERE al.activity_id = a.id AND al.request_id LIKE 'seed-volume-v1-%') AS has_seed_vol,
+        COALESCE((
+          SELECT CASE WHEN count(*) = 0 THEN 0
+                 ELSE (count(*) FILTER (
+                   WHERE (re.origin = 'MANUAL' AND re.person_kind = 'EXTERNAL' AND re.snap_unit_name = 'Instansi Fiktif' AND re.snap_name ~ '^(Peserta|Pengajar|Narasumber) Sintetis [0-9]+$')
+                      OR (re.snap_nip IS NOT NULL AND re.snap_nip ~ '^(19[7-9][0-9]0[1-9]0[1-9]2099|9999)')
+                 )::float / count(*)::float) END
+          FROM roster_entry re WHERE re.activity_id = a.id AND re.status = 'ACTIVE'
+        ), 0) AS synth_roster_ratio,
         COALESCE((
           SELECT CASE WHEN count(*) FILTER (WHERE re.snap_nip IS NOT NULL) = 0 THEN 0
                  ELSE (count(*) FILTER (WHERE re.snap_nip ~ '^(19[7-9][0-9]0[1-9]0[1-9]2099|9999)')::float / count(*) FILTER (WHERE re.snap_nip IS NOT NULL)::float) END
@@ -218,6 +253,7 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
       deletedAt: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
       trialMarkedAt: r.trial_marked_at ? new Date(r.trial_marked_at).toISOString() : null,
       trialSource: r.trial_source,
+      location: r.location ?? null,
       organizerName: r.organizer_name,
       enabledForms: r.enabled_forms ?? [],
       learningSessions: Number(r.learning_sessions ?? 0),
@@ -228,7 +264,9 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
       archiveVersionCount: Number(r.archive_versions ?? 0),
       snapshotArchiveCount: Number(r.snapshot_archives ?? 0),
       binaryArchiveCount: Number(r.binary_archives ?? 0),
+      hasActivitySeedAudit: Boolean(r.has_act_seed_audit),
       hasSeedVolumeAudit: Boolean(r.has_seed_vol),
+      syntheticRosterRatio: Number(r.synth_roster_ratio ?? 0),
       syntheticNipRatio: Number(r.synth_nip_ratio ?? 0),
     }),
   );
@@ -313,11 +351,13 @@ async function collectInventory(c: Client, mode: "local-test" | "cloud-staging",
     ],
     recommendedStrategy,
     exitCriteria: [
+      "Database resmi baru benar-benar kosong (fresh empty database, BUKAN clone dari staging) sebelum migrasi resmi dijalankan",
       "0 kegiatan sintetis / uji coba tampil di Daftar Kegiatan, Dashboard, Monitoring, Tab Dokumen, maupun Tab Arsip",
       "0 catatan kehadiran, tanda tangan, atau log volume audit sintetis (seed-volume-v1-*) tersisa pada database target resmi",
       "1 akun administrator aktif dapat login normal dengan startup preflight OK dan privilege least-privilege absen_runtime terverifikasi",
-      "Backup pra-cleanup tersimpan dan diverifikasi keterbacaannya sebelum cutover",
-      "Priority Zero (Neon Singapura) telah ditutup sebelum data pegawai aktual diizinkan masuk",
+      "Backup pra-cutover telah lulus restore test aktual ke database terisolasi (bukan sekadar pg_restore --list)",
+      "Kapasitas & kuota paket gratis (Neon Free & Netlify Free) telah diverifikasi PO sebelum provisioning",
+      "Priority Zero (Neon Singapura) dan otorisasi penggunaan data aktual tetap OPEN hingga disetujui resmi sebelum data pegawai aktual masuk",
     ],
   };
 }

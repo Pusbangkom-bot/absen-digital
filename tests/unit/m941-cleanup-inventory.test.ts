@@ -14,6 +14,7 @@ const baseProbe = (over: Partial<ActivityProbe> = {}): ActivityProbe => ({
   deletedAt: null,
   trialMarkedAt: null,
   trialSource: null,
+  location: "Ruang Rapat Utama",
   organizerName: "Pusbangkom SDM Legislatif",
   enabledForms: ["PENGAJAR", "PESERTA"],
   learningSessions: 2,
@@ -24,32 +25,59 @@ const baseProbe = (over: Partial<ActivityProbe> = {}): ActivityProbe => ({
   archiveVersionCount: 0,
   snapshotArchiveCount: 0,
   binaryArchiveCount: 0,
+  hasActivitySeedAudit: false,
   hasSeedVolumeAudit: false,
+  syntheticRosterRatio: 0,
   syntheticNipRatio: 0,
   ...over,
 });
 
 describe("M9.4.1 WP-3 — Klasifikasi Multi-Sinyal Clean Deployment Dry-Run", () => {
-  it("mengenali fixture M9.3 hanya bila nama DAN struktur (kind, category, forms, sessions, aux) cocok penuh", () => {
+  it("mengenali fixture M9.3 hanya bila struktur DAN provenance spesifik kegiatan cocok penuh", () => {
     const exact = classifyActivity(
       baseProbe({
         name: "Pelatihan Penulisan Naskah Akademik (Sintetis)",
+        location: "Ruang Sintetis",
         enabledForms: ["PENGAJAR", "PESERTA"],
         learningSessions: 2,
         auxWindows: [],
+        rosterCount: 14,
         activeAttendanceCount: 3,
         totalAttendanceCount: 3,
+        hasActivitySeedAudit: true,
+        syntheticRosterRatio: 1,
       }),
     );
     expect(exact.classification).toBe("VERIFIED_SEED_FIXTURE");
     expect(exact.matchedFixtureKey).toBe("t2");
     expect(exact.cleanupPath).toBe("BLOCKED_BY_ACTIVE_RECORDS_USE_DB_REPLACEMENT");
 
+    // Nama + struktur sama tetapi TANPA provenance spesifik kegiatan (walau ada audit seed volume global) → wajib review PO, TIDAK otomatis verified.
+    const noProvenance = classifyActivity(
+      baseProbe({
+        name: "Pelatihan Penulisan Naskah Akademik (Sintetis)",
+        location: "Aula Utama",
+        enabledForms: ["PENGAJAR", "PESERTA"],
+        learningSessions: 2,
+        auxWindows: [],
+        rosterCount: 14,
+        hasActivitySeedAudit: false,
+        hasSeedVolumeAudit: true,
+        syntheticRosterRatio: 0,
+      }),
+    );
+    expect(noProvenance.classification).toBe("CANDIDATE_MANUAL_UAT");
+    expect(noProvenance.cleanupPath).toBe("MANUAL_PO_REVIEW_REQUIRED");
+
     // Nama sama tetapi struktur menyimpang → TIDAK otomatis dianggap fixture terverifikasi (wajib review PO).
     const mutated = classifyActivity(
       baseProbe({
         name: "Pelatihan Penulisan Naskah Akademik (Sintetis)",
+        location: "Ruang Sintetis",
         learningSessions: 9,
+        rosterCount: 14,
+        hasActivitySeedAudit: true,
+        syntheticRosterRatio: 1,
       }),
     );
     expect(mutated.classification).toBe("CANDIDATE_MANUAL_UAT");
@@ -61,6 +89,7 @@ describe("M9.4.1 WP-3 — Klasifikasi Multi-Sinyal Clean Deployment Dry-Run", ()
       baseProbe({
         name: "Workshop Analisis Kebijakan Sintetis Data Statistik",
         rosterCount: 30,
+        syntheticRosterRatio: 0,
         syntheticNipRatio: 0,
         organizerName: "Biro Riset",
       }),
@@ -73,13 +102,17 @@ describe("M9.4.1 WP-3 — Klasifikasi Multi-Sinyal Clean Deployment Dry-Run", ()
     const finalSeed = classifyActivity(
       baseProbe({
         name: "FGD Evaluasi Program (Sintetis)",
+        location: "Ruang Sintetis",
         kind: "NONPELATIHAN",
         categoryCode: "FGD",
         enabledForms: ["UMUM"],
         learningSessions: 1,
+        rosterCount: 5,
         status: "FINAL",
         archiveVersionCount: 1,
         snapshotArchiveCount: 1,
+        hasActivitySeedAudit: true,
+        syntheticRosterRatio: 1,
       }),
     );
     expect(finalSeed.classification).toBe("VERIFIED_SEED_FIXTURE");

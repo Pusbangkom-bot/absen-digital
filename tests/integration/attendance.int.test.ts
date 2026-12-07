@@ -89,7 +89,7 @@ describe("AC-08 — urutan fixture attendance-scenarios.json", () => {
 describe("AC-07 — penolakan via API langsung", () => {
   it("BELUM_DIBUKA, DITUTUP, DRAF, FINAL, sesi kegiatan lain, entri form lain, sesi dibatalkan", async () => {
     const b = await buildScenarioFixture(false);
-    // Sesi 7–8 Des 2026 (hari ini lebih awal) → BELUM_DIBUKA tanpa override.
+    // Sesi di masa depan (+7/+8 hari WIB) → BELUM_DIBUKA tanpa override.
     expect(await code(submit(b, "PESERTA", "p1", "s1"))).toBe("SESSION_NOT_OPEN");
     // PAKSA_TUTUP → DITUTUP.
     await setGatePolicy(b.id, b.sessions.s1!, b.formIds.PESERTA!, { mode: "PAKSA_TUTUP" }, actor);
@@ -377,7 +377,7 @@ describe("AC-27 / perlindungan riwayat", () => {
     await addManual(b.id, "PESERTA", { kind: "EXTERNAL", name: "Peserta Tambahan Sintetis", nip: null, positionTitle: "Praktisi", institution: "Instansi Fiktif", rank: null }, actor);
     await addManual(b.id, "PENGAJAR", { kind: "EXTERNAL", name: "Pengajar Tambahan Sintetis", nip: null, positionTitle: "Pengajar", institution: "Instansi Fiktif", rank: null }, actor);
     const { createSession } = await import("@/modules/activities");
-    await createSession(b.id, { input: { date: "2026-12-08", start: "13:00", end: "14:00", title: "Mapel Baru" }, reason: "Tambahan jadwal (uji)", confirmWarnings: true }, actor);
+    await createSession(b.id, { input: { date: b.dates!.end, start: "13:00", end: "14:00", title: "Mapel Baru" }, reason: "Tambahan jadwal (uji)", confirmWarnings: true }, actor);
     const p = await db().person.findUniqueOrThrow({ where: { id: internal.id } });
     await updatePerson(internal.id, p.version, { name: "Peserta Master Sintetis Berubah", nip: "555555555555", positionTitle: "Analis Baru", workUnitId: null, institution: "Lembaga Sintetis", rank: null, confirmPossibleDuplicate: true }, actor);
     await refreshFromMaster(b.id, masterEntry.id, masterEntry.version, "Sinkron jabatan (uji)", actor);
@@ -385,13 +385,13 @@ describe("AC-27 / perlindungan riwayat", () => {
     await duplicateActivity(b.id, { createKey: randomUUID(), name: "Duplikat Uji", shiftDays: 7 }, actor);
     // Judul sesi boleh diperbaiki (beralasan) — catatan tetap menyimpan snapshot judul lama.
     const s1 = await db().session.findUniqueOrThrow({ where: { id: b.sessions.s1! } });
-    await updateSession(b.id, s1.id, s1.version, { input: { date: "2026-12-07", start: "08:00", end: "10:15", title: "Mapel A (perbaikan ejaan)" }, reason: "Perbaikan judul", confirmWarnings: true }, actor);
+    await updateSession(b.id, s1.id, s1.version, { input: { date: b.dates!.start, start: "08:00", end: "10:15", title: "Mapel A (perbaikan ejaan)" }, reason: "Perbaikan judul", confirmWarnings: true }, actor);
     expect(await snap()).toEqual(before);
     expect((await verifyIntegrity(b.id)).mismatched).toEqual([]);
 
     // Aksi destruktif pada objek yang sudah dirujuk diblok.
     const s1b = await db().session.findUniqueOrThrow({ where: { id: b.sessions.s1! } });
-    expect(await code(updateSession(b.id, s1b.id, s1b.version, { input: { date: "2026-12-07", start: "08:30", end: "10:15", title: "Mapel A (perbaikan ejaan)" }, reason: "Geser jam", confirmWarnings: true }, actor))).toBe("IN_USE");
+    expect(await code(updateSession(b.id, s1b.id, s1b.version, { input: { date: b.dates!.start, start: "08:30", end: "10:15", title: "Mapel A (perbaikan ejaan)" }, reason: "Geser jam", confirmWarnings: true }, actor))).toBe("IN_USE");
     expect(await code(cancelSession(b.id, s1b.id, s1b.version, "Batal", actor))).toBe("IN_USE");
     const p1 = await db().rosterEntry.findUniqueOrThrow({ where: { id: b.entries.p1! } });
     expect(await code(removeEntry(b.id, p1.id, p1.version, "Keluarkan", actor))).toBe("IN_USE");
