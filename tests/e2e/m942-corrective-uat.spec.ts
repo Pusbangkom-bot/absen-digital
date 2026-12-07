@@ -34,6 +34,9 @@ async function readAdminStyleSnapshot(page: Page) {
   return page.evaluate(() => {
     const htmlStyle = getComputedStyle(document.documentElement);
     const bodyStyle = getComputedStyle(document.body);
+    const sidebarEl = document.querySelector("aside");
+    const cardEl = document.querySelector('[data-testid="document-panel"]');
+    const tabListEl = document.querySelector('[role="tablist"]');
     return {
       isDark: document.documentElement.classList.contains("dark"),
       hasPrintAttr: document.documentElement.hasAttribute("data-print-page"),
@@ -43,6 +46,10 @@ async function readAdminStyleSnapshot(page: Page) {
       bodyColor: bodyStyle.color,
       bodyFont: bodyStyle.fontFamily,
       bodyFontSize: bodyStyle.fontSize,
+      sidebarBg: sidebarEl ? getComputedStyle(sidebarEl).backgroundColor : null,
+      cardBg: cardEl ? getComputedStyle(cardEl).backgroundColor : null,
+      cardColor: cardEl ? getComputedStyle(cardEl).color : null,
+      tabListBg: tabListEl ? getComputedStyle(tabListEl).backgroundColor : null,
     };
   });
 }
@@ -94,6 +101,8 @@ test.describe("M9.4.2 — Corrective UAT (Print Isolation, Theme Integrity, Simp
     });
     await page.reload();
     await expect(page.getByTestId("document-panel")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 120));
+    const scrollBeforeLight = await page.evaluate(() => window.scrollY);
     const beforeLight = await readAdminStyleSnapshot(page);
     expect(beforeLight.isDark).toBe(false);
     expect(beforeLight.bodyBg).not.toBe("rgb(233, 238, 245)");
@@ -111,7 +120,7 @@ test.describe("M9.4.2 — Corrective UAT (Print Isolation, Theme Integrity, Simp
     await pLight.getByTestId("print-trigger").click();
     await pLight.getByTestId("print-trigger").click();
     expect(await pLight.evaluate(() => (window as unknown as { __c?: number }).__c)).toBe(2);
-    // Simulasi Save as PDF
+    // Simulasi Save as PDF (automated Chromium print-to-PDF)
     await pLight.emulateMedia({ media: "print" });
     const pdf1 = await pLight.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", displayHeaderFooter: false });
     expect(pdf1.subarray(0, 5).toString("latin1")).toBe("%PDF-");
@@ -120,9 +129,10 @@ test.describe("M9.4.2 — Corrective UAT (Print Isolation, Theme Integrity, Simp
     await pLight.getByTestId("print-close").click();
     await expect.poll(() => pLight.isClosed(), { timeout: 5_000 }).toBe(true);
 
-    // Verifikasi halaman admin Light Mode tetap utuh tanpa refresh manual.
+    // Verifikasi halaman admin Light Mode tetap utuh (computed style & scroll position) tanpa refresh manual.
     const afterLight = await readAdminStyleSnapshot(page);
     expect(afterLight).toEqual(beforeLight);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeLight);
 
     // 4. WP-3 (Dark Mode): Cetak Pengajar, Seminar Kit, dan Check-in berulang pada tab terpisah → ZERO perubahan warna!
     await page.evaluate(() => {
@@ -166,6 +176,19 @@ test.describe("M9.4.2 — Corrective UAT (Print Isolation, Theme Integrity, Simp
     expect(afterSameTabReturn).toEqual(beforeDark);
     expect(afterSameTabReturn.hasPrintAttr).toBe(false);
     expect(afterSameTabReturn.leakedPrintLinks).toBe(0);
+
+    // Uji fallback aman tombol Tutup Tab apabila browser menolak window.close() (tab tunggal):
+    await page.goto(`${BASE}${directPrintHref!}`);
+    await expect(page.getByTestId("print-sheet")).toHaveAttribute("data-ready", "1", { timeout: 30_000 });
+    await page.evaluate(() => {
+      window.close = () => {
+        /* simulasi browser menolak window.close() */
+      };
+    });
+    await page.getByTestId("print-close").click();
+    await expect(page).toHaveURL(new RegExp(`/kegiatan/${seed.trainingId}.*tab=dokumen`), { timeout: 10_000 });
+    await expect(page.getByTestId("document-panel")).toBeVisible();
+    expect(await readAdminStyleSnapshot(page)).toEqual(beforeDark);
 
     // Uji Browser Back → masuk print lagi → Browser Forward → kembali ke admin (tanpa refresh!)
     await page.goBack();

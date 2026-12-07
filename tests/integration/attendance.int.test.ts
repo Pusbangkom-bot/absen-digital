@@ -20,7 +20,7 @@ import { attendanceOverview, listReceipts, publicIdentity, publicNames, publicSt
 import { createPerson, deletePerson, updatePerson } from "@/modules/master-data";
 import { db } from "@/shared/db";
 import { AppError } from "@/shared/errors";
-import { actor, buildNonTraining, buildScenarioFixture, buildTraining, signatureDataUrl, wipeAll, type Built } from "../support/attendance-fixtures";
+import { actor, buildNonTraining, buildScenarioFixture, buildTraining, signatureDataUrl, wibDaysFromNow, wipeAll, type Built } from "../support/attendance-fixtures";
 import { forceFinalForTest } from "../support/final-fixture";
 
 async function code(p: Promise<unknown>): Promise<string> {
@@ -251,10 +251,13 @@ describe("AC-05 — kontrak publik (allowlist, tanpa NIP massal, isolasi form)",
 
   it("tanpa sesi terbuka → tidak ada daftar nama; pengajar hanya yang ditugaskan pada sesi terbuka; paging keyset 20", async () => {
     const people = Array.from({ length: 25 }, (_, i) => ({ key: `p${i}`, name: `Peserta Paging ${String(i).padStart(2, "0")}` }));
+    const futureDay = wibDaysFromNow(7);
     const b = await buildTraining({
+      start: futureDay,
+      end: futureDay,
       participants: people,
       teachers: [{ key: "ga", name: "Pengajar Sesi A" }, { key: "gb", name: "Pengajar Sesi B" }],
-      sessions: [{ key: "a", date: "2026-12-07", start: "08:00", end: "09:00", title: "Mapel A", teachers: ["ga"] }, { key: "b", date: "2026-12-07", start: "10:00", end: "11:00", title: "Mapel B", teachers: ["gb"] }],
+      sessions: [{ key: "a", date: futureDay, start: "08:00", end: "09:00", title: "Mapel A", teachers: ["ga"] }, { key: "b", date: futureDay, start: "10:00", end: "11:00", title: "Mapel B", teachers: ["gb"] }],
     });
     expect((await publicState(b.tokens.PESERTA)).status).toBe("BELUM_DIBUKA");
     expect((await publicState(b.tokens.PESERTA)).nextOpen).not.toBeNull();

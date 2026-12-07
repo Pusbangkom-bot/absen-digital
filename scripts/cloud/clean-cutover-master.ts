@@ -31,6 +31,41 @@ const LOCAL = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const ALLOWED_PARAMS = new Set(["sslmode", "channel_binding"]);
 const BATCH_SIZE = 200;
 
+export const WORK_UNIT_COLUMNS = [
+  "id",
+  "name",
+  "name_key",
+  "name_search",
+  "is_active",
+  "source",
+  "created_at",
+  "updated_at",
+  "version",
+] as const;
+
+export const PERSON_COLUMNS = [
+  "id",
+  "kind",
+  "full_name",
+  "nip",
+  "position_title",
+  "work_unit_id",
+  "institution",
+  "rank_scheme",
+  "rank_grade",
+  "position_level",
+  "position_level_source",
+  "birth_date",
+  "status",
+  "source",
+  "search_text",
+  "sort_key",
+  "name_sort_key",
+  "created_at",
+  "updated_at",
+  "version",
+] as const;
+
 const fail = (m: string): never => {
   throw new CloudGuardError(`Menolak: ${m}`);
 };
@@ -103,12 +138,11 @@ export interface TargetCleanliness {
 
 function isoTs(v: unknown): string {
   if (v instanceof Date) return v.toISOString();
-  return new Date(String(v)).toISOString();
+  return String(v);
 }
 
 function isoDate(v: unknown): string | null {
   if (v === null || v === undefined) return null;
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
   return String(v).slice(0, 10);
 }
 
@@ -335,9 +369,44 @@ async function connectVerifiedCloud(t: CloudTarget, readOnly: boolean): Promise<
   }
 }
 
+/**
+ * Fail-closed: verifikasi seluruh kolom aktual `public.work_unit` & `public.person` pada database
+ * tercakup 100% oleh daftar kolom pemindahan agar tidak ada atribut yang terlewat saat skema berkembang.
+ */
+export async function assertSchemaColumnsCovered(c: Client): Promise<{ workUnitCols: number; personCols: number }> {
+  const res = await c.query<{ table_name: string; column_name: string }>(`
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name IN ('work_unit', 'person')
+    ORDER BY table_name, ordinal_position
+  `);
+  const actualUnits = res.rows.filter((r) => r.table_name === "work_unit").map((r) => r.column_name).sort();
+  const actualPersons = res.rows.filter((r) => r.table_name === "person").map((r) => r.column_name).sort();
+  const expectedUnits = [...WORK_UNIT_COLUMNS].sort();
+  const expectedPersons = [...PERSON_COLUMNS].sort();
+
+  const missingUnit = actualUnits.filter((col) => !expectedUnits.includes(col as (typeof WORK_UNIT_COLUMNS)[number]));
+  const extraUnit = expectedUnits.filter((col) => !actualUnits.includes(col));
+  if (missingUnit.length || extraUnit.length) {
+    fail(`kolom tabel work_unit tidak sinkron (belum tercakup: [${missingUnit.join(", ")}], tidak ditemukan: [${extraUnit.join(", ")}]).`);
+  }
+
+  const missingPerson = actualPersons.filter((col) => !expectedPersons.includes(col as (typeof PERSON_COLUMNS)[number]));
+  const extraPerson = expectedPersons.filter((col) => !actualPersons.includes(col));
+  if (missingPerson.length || extraPerson.length) {
+    fail(`kolom tabel person tidak sinkron (belum tercakup: [${missingPerson.join(", ")}], tidak ditemukan: [${extraPerson.join(", ")}]).`);
+  }
+
+  return { workUnitCols: actualUnits.length, personCols: actualPersons.length };
+}
+
 export async function readMasterRows(c: Client): Promise<{ workUnits: WorkUnitTransferRow[]; persons: PersonTransferRow[] }> {
   const uRes = await c.query(`
-    SELECT id, name, name_key, name_search, is_active, source::text AS source, created_at, updated_at, version
+    SELECT
+      id, name, name_key, name_search, is_active, source::text AS source,
+      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+      to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
+      version
     FROM public.work_unit
     ORDER BY id ASC
   `);
@@ -345,8 +414,12 @@ export async function readMasterRows(c: Client): Promise<{ workUnits: WorkUnitTr
     SELECT
       id, kind::text AS kind, full_name, nip, position_title, work_unit_id, institution,
       rank_scheme::text AS rank_scheme, rank_grade, position_level::text AS position_level,
-      position_level_source::text AS position_level_source, birth_date, status::text AS status,
-      source::text AS source, search_text, sort_key, name_sort_key, created_at, updated_at, version
+      position_level_source::text AS position_level_source,
+      to_char(birth_date, 'YYYY-MM-DD') AS birth_date,
+      status::text AS status, source::text AS source, search_text, sort_key, name_sort_key,
+      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+      to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
+      version
     FROM public.person
     ORDER BY id ASC
   `);
@@ -354,6 +427,27 @@ export async function readMasterRows(c: Client): Promise<{ workUnits: WorkUnitTr
     workUnits: uRes.rows.map((r) => normalizeWorkUnitRow(r as Record<string, unknown>)),
     persons: pRes.rows.map((r) => normalizePersonRow(r as Record<string, unknown>)),
   };
+}
+
+/**
+ * Membaca `work_unit` & `person` dari SATU snapshot MVCC konsisten (`REPEATABLE READ READ ONLY`),
+ * sekaligus memverifikasi kecocokan 100% kolom terhadap skema aktual.
+ */
+export async function readMasterRowsSnapshot(c: Client): Promise<{
+  workUnits: WorkUnitTransferRow[];
+  persons: PersonTransferRow[];
+  schemaCols: { workUnitCols: number; personCols: number };
+}> {
+  await c.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  try {
+    const schemaCols = await assertSchemaColumnsCovered(c);
+    const data = await readMasterRows(c);
+    await c.query("COMMIT");
+    return { ...data, schemaCols };
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function inspectTargetCleanliness(c: Client): Promise<TargetCleanliness> {
@@ -397,16 +491,24 @@ export async function inspectTargetCleanliness(c: Client): Promise<TargetCleanli
   };
 }
 
+export interface AtomicTransferOptions {
+  /** Hook opsional khusus pengujian failure-injection rollback di tengah transaksi. */
+  onBeforePersonBatch?: (batchIndex: number) => Promise<void> | void;
+}
+
 /**
  * Memindahkan `work_unit` & `person` ke client target yang sudah kosong dalam satu transaksi atomik.
- * Tidak menyentuh trigger, tidak melakukan TRUNCATE/DELETE, dan memverifikasi SHA-256 non-PII sebelum COMMIT.
+ * Tidak menyentuh trigger, tidak melakukan TRUNCATE/DELETE, memverifikasi cakupan 100% kolom skema,
+ * dan memverifikasi SHA-256 non-PII sebelum COMMIT.
  */
 export async function executeAtomicMasterTransfer(
   targetClient: Client,
   workUnits: readonly WorkUnitTransferRow[],
   persons: readonly PersonTransferRow[],
   sourceDigest: MasterDatasetDigest,
+  opts?: AtomicTransferOptions,
 ): Promise<{ targetDigest: MasterDatasetDigest; cleanliness: TargetCleanliness }> {
+  await assertSchemaColumnsCovered(targetClient);
   const preClean = await inspectTargetCleanliness(targetClient);
   if (!preClean.clean) {
     fail("database target TIDAK kosong (mengandung kegiatan/roster/kehadiran/arsip/penyelenggara/impor/audit seed) — cutover dibatalkan.");
@@ -438,6 +540,7 @@ export async function executeAtomicMasterTransfer(
 
     // 2. Sisipkan seluruh person beserta seluruh atribut & relasi work_unit_id.
     for (let i = 0; i < persons.length; i += BATCH_SIZE) {
+      if (opts?.onBeforePersonBatch) await opts.onBeforePersonBatch(Math.floor(i / BATCH_SIZE));
       const batch = persons.slice(i, i + BATCH_SIZE);
       const values: unknown[] = [];
       const placeholders = batch.map((p, idx) => {
@@ -529,14 +632,14 @@ async function main(argv: readonly string[]): Promise<void> {
     const c = await connectVerifiedCloud(src, true);
     try {
       const migs = await appliedMigrations(c);
-      const { workUnits, persons } = await readMasterRows(c);
+      const { workUnits, persons, schemaCols } = await readMasterRowsSnapshot(c);
       const digest = computeMasterDigest(workUnits, persons);
       const sourceClean = await inspectTargetCleanliness(c);
       process.stdout.write(
         `${JSON.stringify(
           {
             command: "inspect",
-            source: { database: src.database, host: src.host, appliedMigrations: migs.length, expectedMigrations: expectedMigs.length },
+            source: { database: src.database, host: src.host, appliedMigrations: migs.length, expectedMigrations: expectedMigs.length, schemaCols },
             masterDigest: digest,
             excludedFromCutover: {
               activities: sourceClean.activities,
@@ -588,7 +691,8 @@ async function main(argv: readonly string[]): Promise<void> {
       if (srcMigs.length !== expectedMigs.length) {
         fail(`skema sumber belum lengkap (${srcMigs.length}/${expectedMigs.length} migrasi).`);
       }
-      srcData = await readMasterRows(srcClient);
+      const snap = await readMasterRowsSnapshot(srcClient);
+      srcData = { workUnits: snap.workUnits, persons: snap.persons };
       srcDigest = computeMasterDigest(srcData.workUnits, srcData.persons);
     } finally {
       await srcClient.end();
@@ -619,8 +723,8 @@ async function main(argv: readonly string[]): Promise<void> {
           )}\n`,
         );
       } else {
-        const tgtData = await readMasterRows(tgtClient);
-        const tgtDigest = computeMasterDigest(tgtData.workUnits, tgtData.persons);
+        const tgtSnap = await readMasterRowsSnapshot(tgtClient);
+        const tgtDigest = computeMasterDigest(tgtSnap.workUnits, tgtSnap.persons);
         const cleanliness = await inspectTargetCleanliness(tgtClient);
         const matched = digestsEqual(srcDigest, tgtDigest);
         process.stdout.write(
