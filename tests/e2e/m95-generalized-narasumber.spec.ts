@@ -78,8 +78,11 @@ test.describe("M9.5 — Generalisasi Narasumber Nonpelatihan & Nomenklatur Rapat
     await shot(page, "m95-01-wizard-kategori-rapat-light.png");
 
     await page.getByTestId("info-name").fill("Rapat Uji Wizard M9.5");
-    await page.getByTestId("info-name").blur();
-    await page.waitForTimeout(600);
+    await page.getByLabel(/Unit penyelenggara/i).selectOption({ index: 1 });
+    await page.getByLabel(/Tanggal mulai/i).fill("2026-12-20");
+    await page.getByLabel(/Tanggal selesai/i).fill("2026-12-20");
+    await page.getByLabel(/Tanggal selesai/i).blur();
+    await page.waitForTimeout(700);
     await page.getByTestId("wizard-next").click();
 
     await expect(page.getByTestId("narasumber-toggle")).toBeVisible();
@@ -122,7 +125,7 @@ test.describe("M9.5 — Generalisasi Narasumber Nonpelatihan & Nomenklatur Rapat
     // 3. Halaman publik Narasumber Rapat menampilkan DAFTAR HADIR NARASUMBER
     const pubPage = await context.newPage();
     await pubPage.setViewportSize({ width: 430, height: 860 });
-    await pubPage.goto(`${BASE}/f/${seed.rapat.nsToken}`, { waitUntil: "networkidle" });
+    await pubPage.goto(`${BASE}/h/${seed.rapat.nsToken}`, { waitUntil: "networkidle" });
     await expect(pubPage.locator("main")).toContainText("DAFTAR HADIR NARASUMBER");
     await expect(pubPage.locator("main")).toContainText("Sinkronisasi Program Kerja 2027 (Sintetis)");
     await shot(pubPage, "m95-06-publik-narasumber-rapat-mobile.png");

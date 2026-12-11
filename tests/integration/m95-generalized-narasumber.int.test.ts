@@ -31,7 +31,7 @@ import {
   updateInfo,
 } from "@/modules/activities";
 import { archiveCenter, archiveOverview, canonicalJson, finalizeActivitySnapshot, parseSnapshotManifest, type ArchiveManifestV2 } from "@/modules/archive";
-import { publicIdentity, publicNames, publicState, submitAttendance } from "@/modules/attendance";
+import { createGrant, publicIdentity, publicNames, publicState, submitAttendance, submitCorrection, voidAttendanceRecord } from "@/modules/attendance";
 import { documentCatalog, loadPrintMeta, loadPrintSections } from "@/modules/documents";
 import { createPerson, createWorkUnit } from "@/modules/master-data";
 import { activityMonitoring, monitoringCenter } from "@/modules/monitoring";
@@ -416,8 +416,8 @@ describe("M9.5 — Generalisasi Narasumber & Nomenklatur Rapat", () => {
         reason: "Finalisasi pra-M9.5",
         status: "SUCCEEDED",
         sourceFingerprint: "legacy-fp",
-        docsTotal: 1,
-        docsDone: 1,
+        docsTotal: 2,
+        docsDone: 2,
         finishedAt: now,
       },
     });
@@ -431,7 +431,7 @@ describe("M9.5 — Generalisasi Narasumber & Nomenklatur Rapat", () => {
         reason: "Finalisasi pra-M9.5",
         snapshotAt: now,
         sourceFingerprint: "legacy-fp",
-        docCount: 1,
+        docCount: 2,
         manifest: oldManifest as unknown as Prisma.InputJsonValue,
         manifestSha256: manifestSha,
       },
@@ -443,5 +443,53 @@ describe("M9.5 — Generalisasi Narasumber & Nomenklatur Rapat", () => {
     const reprint = await loadPrintSections({ activityId: id, source: "archive", versionId: verId, kind: "UMUM", orientation: "portrait" });
     expect(reprint.sections).toHaveLength(1);
     expect(reprint.sections[0]!.rows[0]!.cells.nama).toBe("Peserta Lama");
+  });
+
+  it("WP-2/WP-3: Koreksi & void Narasumber, proteksi bukti VOIDED saat nonaktifkan Narasumber, serta keselarasan kategori legacy RAPAT dengan trigger DB", async () => {
+    const org = await ensureOrganizer();
+    const { id } = await createDraft({ createKey: randomUUID(), categoryCode: "RAPAT_KOORDINASI" }, actor);
+    let v = (await getActivity(id)).version;
+    v = (await updateInfo(id, v, { name: "Rapat Uji Void & Koreksi M95", organizerId: org, startDate: wib(-1), endDate: wib(-1) }, null, actor)).version;
+    await setNonTrainingSchedule(id, v, { mode: "SEKALI", start: "09:00", end: "11:00" }, actor);
+    await addManual(id, "UMUM", { kind: "EXTERNAL", name: "Peserta Void Test", nip: null, positionTitle: "Staf", institution: "Unit", rank: null }, actor);
+    const nsEntry = await addManual(id, "NARASUMBER", { kind: "EXTERNAL", name: "Narasumber Void Test", nip: null, positionTitle: "Pakar", institution: "Instansi", rank: null }, actor);
+    await publishActivity(id);
+
+    const nsForm = await db().attendanceForm.findFirstOrThrow({ where: { activityId: id, formType: "NARASUMBER" } });
+    const s1 = (await db().session.findFirstOrThrow({ where: { activityId: id, auxFormId: null }, select: { id: true } })).id;
+    await setGatePolicy(id, s1, nsForm.id, { mode: "PAKSA_BUKA", reason: "Buka void test" }, actor);
+    await submitAttendance({ token: nsForm.token, sessionId: s1, entryId: nsEntry.id, idempotencyKey: randomUUID(), signature: signatureDataUrl(seed++) });
+
+    // Void satu-satunya catatan Narasumber → activeRecords = 0, tetapi bukti VOIDED tetap ada!
+    const rec = await db().attendanceRecord.findFirstOrThrow({ where: { activityId: id, formId: nsForm.id, status: "ACTIVE" } });
+    await voidAttendanceRecord(id, { recordId: rec.id, reasonCode: "SALAH_NAMA" }, actor);
+
+    const afterVoid = await getActivity(id);
+    expect(afterVoid.narasumber.activeRecords).toBe(0);
+    expect(afterVoid.narasumber.hasEvidence).toBe(true);
+    // Menonaktifkan Narasumber dengan bukti VOIDED tetap ditolak oleh service & trigger DB (tidak boleh menghilangkan bukti)
+    expect(await code(setNarasumberEnabled(id, afterVoid.version, false, actor))).toBe("IN_USE");
+    await expect(db().attendanceForm.update({ where: { id: nsForm.id }, data: { enabled: false } })).rejects.toThrow();
+
+    // Tutup gate lalu gunakan grant koreksi isi ulang untuk Narasumber
+    await setGatePolicy(id, s1, nsForm.id, { mode: "PAKSA_TUTUP", reason: "Tutup gate" }, actor);
+    const { link } = await createGrant(id, { formType: "NARASUMBER", sessionId: s1, rosterEntryId: nsEntry.id, reason: "Koreksi TTD Narasumber Rapat", validHours: 6 }, actor);
+    const grantToken = link.split("/").at(-1)!;
+    const corr = await submitCorrection({ token: grantToken, idempotencyKey: randomUUID(), signature: signatureDataUrl(seed++) });
+    expect(corr.name).toBe("Narasumber Void Test");
+    expect(await db().attendanceRecord.count({ where: { activityId: id, formId: nsForm.id, status: "ACTIVE" } })).toBe(1);
+    expect(await db().attendanceRecord.count({ where: { activityId: id, formId: nsForm.id, status: "VOIDED" } })).toBe(1);
+
+    // Keselarasan trigger DB dengan kategori legacy RAPAT (kind = NONPELATIHAN)
+    const legacyRapatCat = await db().activityCategory.findUniqueOrThrow({ where: { code: "RAPAT" }, select: { id: true } });
+    const pelCat = await db().activityCategory.findUniqueOrThrow({ where: { code: "PELATIHAN" }, select: { id: true } });
+    const { id: legId } = await createDraft({ createKey: randomUUID(), categoryCode: "RAPAT_KOORDINASI" }, actor);
+    await db().activity.update({ where: { id: legId }, data: { categoryId: legacyRapatCat.id } });
+    const legDetail = await getActivity(legId);
+    expect(legDetail.category.sourceCode).toBe("RAPAT");
+    expect(legDetail.category.label).toBe("Rapat");
+    expect(legDetail.narasumber.enabled).toBe(true);
+    // Tidak boleh pindah ke PELATIHAN saat form NARASUMBER ada
+    await expect(db().activity.update({ where: { id: legId }, data: { categoryId: pelCat.id, kind: "PELATIHAN" } })).rejects.toThrow();
   });
 });
