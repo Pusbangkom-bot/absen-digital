@@ -47,26 +47,26 @@ describe("M9.4.1 — fgdNarasumberActivityName", () => {
   });
 });
 
-describe("M9.4.1 — formTypesFor & formTitle", () => {
-  it("FGD memiliki UMUM dan NARASUMBER; kategori nonpelatihan lain hanya UMUM; Pelatihan tetap PESERTA & PENGAJAR", () => {
+describe("M9.4.1 / M9.5 — formTypesFor & formTitle", () => {
+  it("seluruh kategori nonpelatihan memiliki default UMUM & NARASUMBER; Pelatihan tetap PESERTA & PENGAJAR", () => {
     expect(formTypesFor("NONPELATIHAN", "FGD")).toEqual(["UMUM", "NARASUMBER"]);
-    expect(formTypesFor("NONPELATIHAN", "RAPAT_KOORDINASI")).toEqual(["UMUM"]);
-    expect(formTypesFor("NONPELATIHAN", "SOSIALISASI")).toEqual(["UMUM"]);
-    expect(formTypesFor("NONPELATIHAN", "PRODUKSI_KONTEN")).toEqual(["UMUM"]);
-    expect(formTypesFor("NONPELATIHAN", "LAINNYA")).toEqual(["UMUM"]);
-    expect(formTypesFor("NONPELATIHAN")).toEqual(["UMUM"]);
+    expect(formTypesFor("NONPELATIHAN", "RAPAT_KOORDINASI")).toEqual(["UMUM", "NARASUMBER"]);
+    expect(formTypesFor("NONPELATIHAN", "SOSIALISASI")).toEqual(["UMUM", "NARASUMBER"]);
+    expect(formTypesFor("NONPELATIHAN", "PRODUKSI_KONTEN")).toEqual(["UMUM", "NARASUMBER"]);
+    expect(formTypesFor("NONPELATIHAN", "LAINNYA")).toEqual(["UMUM", "NARASUMBER"]);
+    expect(formTypesFor("NONPELATIHAN")).toEqual(["UMUM", "NARASUMBER"]);
     expect(formTypesFor("PELATIHAN", "PELATIHAN")).toEqual(["PESERTA", "PENGAJAR"]);
   });
 
-  it("label daftar hadir konsisten membedakan Narasumber FGD vs Pengajar Pelatihan", () => {
-    expect(formTitle("NONPELATIHAN", "NARASUMBER", "FGD")).toBe("Narasumber FGD");
-    expect(formTitle("NONPELATIHAN", "UMUM", "FGD")).toBe("Peserta FGD");
+  it("label daftar hadir konsisten membedakan Narasumber nonpelatihan vs Pengajar Pelatihan", () => {
+    expect(formTitle("NONPELATIHAN", "NARASUMBER", "FGD")).toBe("Narasumber");
+    expect(formTitle("NONPELATIHAN", "NARASUMBER", "RAPAT_KOORDINASI")).toBe("Narasumber");
     expect(formTitle("NONPELATIHAN", "UMUM", "RAPAT_KOORDINASI")).toBe("Daftar Hadir Kegiatan");
     expect(formTitle("PELATIHAN", "PENGAJAR")).toBe("Pengajar Pelatihan");
   });
 });
 
-describe("M9.4.1 — evaluatePublish FGD Narasumber", () => {
+describe("M9.4.1 / M9.5 — evaluatePublish Narasumber", () => {
   it("lolos tanpa galat/peringatan saat FGD memiliki peserta & narasumber", () => {
     const res = evaluatePublish(baseFgdPublishSnapshot());
     expect(res.errors).toEqual([]);
@@ -85,9 +85,11 @@ describe("M9.4.1 — evaluatePublish FGD Narasumber", () => {
     expect(res.warnings).toEqual([]);
   });
 
-  it("menolak form NARASUMBER pada kategori non-FGD", () => {
-    const res = evaluatePublish(baseFgdPublishSnapshot({ categoryCode: "RAPAT_KOORDINASI", forms: ["UMUM", "NARASUMBER"] }));
-    expect(res.errors.map((e) => e.code)).toContain("FORMS");
+  it("menerima form NARASUMBER pada seluruh kategori nonpelatihan dan menolaknya pada PELATIHAN", () => {
+    const rapat = evaluatePublish(baseFgdPublishSnapshot({ categoryCode: "RAPAT_KOORDINASI", forms: ["UMUM", "NARASUMBER"] }));
+    expect(rapat.errors).toEqual([]);
+    const pelatihan = evaluatePublish(baseFgdPublishSnapshot({ kind: "PELATIHAN", categoryCode: "PELATIHAN", forms: ["PESERTA", "NARASUMBER"] }));
+    expect(pelatihan.errors.map((e) => e.code)).toContain("FORMS");
   });
 });
 

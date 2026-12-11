@@ -77,7 +77,7 @@ export { dbNow, maskToken } from "./application/common";
 export { snapshotFromManual, type Snapshot } from "./application/roster-service";
 export { evaluateGate, type GateResult } from "./domain/gate";
 export { dateOnly, toDbDate } from "./domain/time";
-export { formTitle, FORM_LABEL, categoryLabel, categoryFilterCodes, displayCategory, CATEGORIES, LEGACY_CATEGORIES } from "./domain/categories";
+export { formTitle, FORM_LABEL, categoryLabel, categoryFilterCodes, displayCategory, supportsNarasumber, CATEGORIES, LEGACY_CATEGORIES } from "./domain/categories";
 export type { PublishEvaluation, PublishIssue } from "./domain/publish";
 // M6.1: administrasi pendukung pelatihan (Seminar Kit, Check-in) & pemisahan sesi utama.
 export {

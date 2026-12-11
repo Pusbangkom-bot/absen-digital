@@ -204,29 +204,38 @@ describe("M9.4.1 — FGD Narasumber Attendance (20 skenario + DB guards + keaman
     expect(legacyDetail.forms.map((f) => f.type)).toEqual(["UMUM"]);
     expect((await documentCatalog(legacyFgd.id)).items.map((i) => i.kind)).toEqual(["UMUM"]);
 
-    // 4. Kategori lain (RAPAT_KOORDINASI, SOSIALISASI, PRODUKSI_KONTEN, LAINNYA, PELATIHAN) TIDAK memiliki NARASUMBER
-    for (const cat of ["RAPAT_KOORDINASI", "SOSIALISASI", "PRODUKSI_KONTEN", "LAINNYA", "PELATIHAN"] as const) {
+    // 4. M9.5: seluruh kategori nonpelatihan mendukung NARASUMBER; hanya PELATIHAN yang TIDAK mendukung NARASUMBER
+    for (const cat of ["RAPAT_KOORDINASI", "SOSIALISASI", "PRODUKSI_KONTEN", "LAINNYA"] as const) {
       const { id } = await createDraft({ createKey: randomUUID(), categoryCode: cat }, actor);
       const d = await getActivity(id);
-      expect(d.narasumber.supported).toBe(false);
-      expect(d.narasumber.enabled).toBe(false);
-      expect(d.forms.some((f) => f.type === "NARASUMBER")).toBe(false);
-      expect(await code(setNarasumberEnabled(id, d.version, true, actor))).toBe("VALIDATION_FAILED");
+      expect(d.narasumber.supported).toBe(true);
+      expect(d.narasumber.enabled).toBe(true);
+      expect(d.forms.map((f) => f.type)).toEqual(["UMUM", "NARASUMBER"]);
     }
+    const { id: pelId } = await createDraft({ createKey: randomUUID(), categoryCode: "PELATIHAN" }, actor);
+    const dPel = await getActivity(pelId);
+    expect(dPel.narasumber.supported).toBe(false);
+    expect(dPel.narasumber.enabled).toBe(false);
+    expect(dPel.forms.some((f) => f.type === "NARASUMBER")).toBe(false);
+    expect(await code(setNarasumberEnabled(pelId, dPel.version, true, actor))).toBe("VALIDATION_FAILED");
 
-    // Uji trigger DB langsung: menolak INSERT form NARASUMBER pada non-FGD & menolak ubah kategori FGD dengan form NARASUMBER
-    const { id: rapatId } = await createDraft({ createKey: randomUUID(), categoryCode: "RAPAT_KOORDINASI" }, actor);
+    // Uji trigger DB langsung: menolak INSERT form NARASUMBER pada PELATIHAN
     await expect(
-      db().attendanceForm.create({ data: { activityId: rapatId, formType: "NARASUMBER", token: randomUUID() } }),
+      db().attendanceForm.create({ data: { activityId: pelId, formType: "NARASUMBER", token: randomUUID() } }),
     ).rejects.toThrow();
 
-    // Ubah kategori FGD DRAF ke RAPAT_KOORDINASI lewat changeCategory → membersihkan NARASUMBER dengan konfirmasi
+    // Ubah kategori FGD DRAF ke sesama nonpelatihan (RAPAT_KOORDINASI) tanpa reset → NARASUMBER tetap dipertahankan;
+    // ubah ke PELATIHAN membutuhkan konfirmasi reset dan mengganti ke PESERTA + PENGAJAR.
     const draftFgd = await createBaseFgd({ name: "FGD Ganti Kategori", publish: false });
-    expect(await code(changeCategory(draftFgd.id, draftFgd.activity.version, "RAPAT_KOORDINASI", false, actor))).toBe("VALIDATION_FAILED");
-    await changeCategory(draftFgd.id, draftFgd.activity.version, "RAPAT_KOORDINASI", true, actor);
-    const afterCat = await getActivity(draftFgd.id);
-    expect(afterCat.category.code).toBe("RAPAT_KOORDINASI");
-    expect(afterCat.forms.map((f) => f.type)).toEqual(["UMUM"]);
+    await changeCategory(draftFgd.id, draftFgd.activity.version, "RAPAT_KOORDINASI", false, actor);
+    const afterSameKind = await getActivity(draftFgd.id);
+    expect(afterSameKind.category.code).toBe("RAPAT_KOORDINASI");
+    expect(afterSameKind.forms.map((f) => f.type)).toEqual(["UMUM", "NARASUMBER"]);
+    expect(await code(changeCategory(draftFgd.id, afterSameKind.version, "PELATIHAN", false, actor))).toBe("VALIDATION_FAILED");
+    await changeCategory(draftFgd.id, afterSameKind.version, "PELATIHAN", true, actor);
+    const afterPel = await getActivity(draftFgd.id);
+    expect(afterPel.category.code).toBe("PELATIHAN");
+    expect(afterPel.forms.map((f) => f.type)).toEqual(["PESERTA", "PENGAJAR"]);
   });
 
   it("S5–S11: Master internal/eksternal/manual, orang yang sama sebagai Peserta & Narasumber, QR terpisah, gate independen, Lainnya tidak muncul di Narasumber, dan pengisian kehadiran", async () => {

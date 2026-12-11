@@ -81,7 +81,7 @@ test.describe("M8 — penyederhanaan produk", () => {
     await loginUi(page);
     await at(page, 1440, "light", `${BASE}/kegiatan/baru`);
     const names = await page.locator('[role="radiogroup"] [role="radio"]').allInnerTexts();
-    expect(names.map((x) => x.trim())).toEqual(["Pelatihan", "Rapat Koordinasi", "Sosialisasi", "Focus Group Discussion (FGD)", "Produksi Konten Pembelajaran", "Kegiatan Lainnya"]);
+    expect(names.map((x) => x.trim())).toEqual(["Pelatihan", "Rapat", "Sosialisasi", "Focus Group Discussion (FGD)", "Produksi Konten Pembelajaran", "Kegiatan Lainnya"]);
     await shot(page, "m8-04-wizard-enam-jenis-1440-light.png", false);
     await page.getByTestId("category-LAINNYA").click();
     await expect(page.getByTestId("info-activity-form")).toBeVisible();

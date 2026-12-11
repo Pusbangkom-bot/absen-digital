@@ -3,7 +3,7 @@
  * Tanpa nama/NIP/tanda tangan asli.
  */
 import { randomUUID } from "node:crypto";
-import { addManual, createDraft, createSession, getActivity, publish, publishCheck, setGatePolicy, setNonTrainingSchedule, setOptions, updateInfo } from "../../src/modules/activities";
+import { addManual, createDraft, createSession, getActivity, publish, publishCheck, setGatePolicy, setNarasumberEnabled, setNonTrainingSchedule, setOptions, updateInfo } from "../../src/modules/activities";
 import { db } from "../../src/shared/db";
 import { encodePng } from "../../src/shared/image/png";
 import { truncateEvidence } from "./evidence-reset";
@@ -45,7 +45,7 @@ export type Built = {
   dates?: { start: string; end: string };
 };
 
-async function ensureOrganizer(): Promise<string> {
+export async function ensureOrganizer(): Promise<string> {
   const o = await db().organizerUnit.findFirst({ where: { isActive: true }, select: { id: true } });
   if (o) return o.id;
   const created = await db().organizerUnit.create({ data: { name: "Unit Penyelenggara Sintetis M4", nameKey: "unit penyelenggara sintetis m4" }, select: { id: true } });
@@ -89,12 +89,15 @@ export async function buildTraining(opts: { name?: string; start?: string; end?:
   return { id, ...t, sessions, entries, dates: { start: startDate, end: endDate } };
 }
 
-/** Nonpelatihan terpublikasi (SEKALI/HARIAN), Lainnya opsional, peserta manual. */
-export async function buildNonTraining(opts: { name?: string; start: string; end: string; mode: "SEKALI" | "HARIAN"; startTime?: string; endTime?: string; participants: Person[]; allowOther?: boolean; forceOpen?: boolean }): Promise<Built> {
+/** Nonpelatihan terpublikasi (SEKALI/HARIAN), Lainnya opsional, peserta manual. Default `narasumber: false` untuk kompatibilitas fixture M4–M9.4. */
+export async function buildNonTraining(opts: { name?: string; categoryCode?: "RAPAT_KOORDINASI" | "SOSIALISASI" | "FGD" | "PRODUKSI_KONTEN" | "LAINNYA"; activityForm?: string | null; start: string; end: string; mode: "SEKALI" | "HARIAN"; startTime?: string; endTime?: string; participants: Person[]; speakers?: Person[]; narasumber?: boolean; allowOther?: boolean; forceOpen?: boolean }): Promise<Built> {
   const org = await ensureOrganizer();
-  const { id } = await createDraft({ createKey: randomUUID(), categoryCode: "RAPAT_KOORDINASI" }, actor);
+  const catCode = opts.categoryCode ?? "RAPAT_KOORDINASI";
+  const { id } = await createDraft({ createKey: randomUUID(), categoryCode: catCode }, actor);
   let v = (await getActivity(id)).version;
-  v = (await updateInfo(id, v, { name: opts.name ?? "Rapat Koordinasi Sintetis", organizerId: org, startDate: opts.start, endDate: opts.end, location: "Ruang Sintetis" }, null, actor)).version;
+  v = (await updateInfo(id, v, { name: opts.name ?? "Rapat Koordinasi Sintetis", organizerId: org, startDate: opts.start, endDate: opts.end, location: "Ruang Sintetis", ...(catCode === "LAINNYA" ? { activityForm: opts.activityForm ?? "Workshop Simulasi" } : {}) }, null, actor)).version;
+  const wantNs = opts.narasumber ?? Boolean(opts.speakers?.length);
+  if (!wantNs) v = (await setNarasumberEnabled(id, v, false, actor)).version;
   v = (await setNonTrainingSchedule(id, v, { mode: opts.mode, start: opts.startTime ?? "08:00", end: opts.endTime ?? "16:00" }, actor)).version;
   if (opts.allowOther) await setOptions(id, v, { allowOther: true }, actor);
   const entries: Record<string, string> = {};
@@ -102,11 +105,20 @@ export async function buildNonTraining(opts: { name?: string; start: string; end
     const r = await addManual(id, "UMUM", { kind: "EXTERNAL", name: p.name, nip: p.nip ?? null, positionTitle: p.position ?? "Praktisi Simulasi", institution: p.institution ?? "Instansi Fiktif", rank: null, confirmPossibleDuplicate: true }, actor);
     entries[p.key] = r.id;
   }
+  for (const s of opts.speakers ?? []) {
+    const r = await addManual(id, "NARASUMBER", { kind: "EXTERNAL", name: s.name, nip: s.nip ?? null, positionTitle: s.position ?? "Narasumber Simulasi", institution: s.institution ?? "Instansi Fiktif", rank: null, confirmPossibleDuplicate: true }, actor);
+    entries[s.key] = r.id;
+  }
   await publishActivity(id);
   const t = await tokensOf(id);
   const rows = await db().session.findMany({ where: { activityId: id }, orderBy: { startsAt: "asc" }, select: { id: true } });
   const sessions = Object.fromEntries(rows.map((r, i) => [`d${i + 1}`, r.id]));
-  if (opts.forceOpen) for (const sid of Object.values(sessions)) await setGatePolicy(id, sid, t.formIds.UMUM!, { mode: "PAKSA_BUKA", reason: "Uji sintetis M4" }, actor);
+  if (opts.forceOpen) {
+    for (const sid of Object.values(sessions)) {
+      await setGatePolicy(id, sid, t.formIds.UMUM!, { mode: "PAKSA_BUKA", reason: "Uji sintetis M4" }, actor);
+      if (wantNs && t.formIds.NARASUMBER) await setGatePolicy(id, sid, t.formIds.NARASUMBER, { mode: "PAKSA_BUKA", reason: "Uji sintetis M9.5" }, actor);
+    }
+  }
   return { id, ...t, sessions, entries };
 }
 

@@ -52,7 +52,7 @@ const isAuxKind = (k: string): k is "SEMINAR_KIT" | "CHECKIN" => k === "SEMINAR_
 async function liveActivity(tx: Tx, id: string) {
   const a = await tx.activity.findFirst({
     where: { id, deletedAt: null },
-    select: { id: true, name: true, kind: true, status: true, organizerName: true, organizer: { select: { name: true } }, attendanceMode: true, startDate: true, endDate: true, allowOther: true, documentsClearedAt: true, trialMarkedAt: true },
+    select: { id: true, name: true, kind: true, status: true, activityForm: true, category: { select: { code: true } }, organizerName: true, organizer: { select: { name: true } }, attendanceMode: true, startDate: true, endDate: true, allowOther: true, documentsClearedAt: true, trialMarkedAt: true },
   });
   if (!a) throw new AppError("NOT_FOUND", { message: "Kegiatan tidak ditemukan." });
   return a;
@@ -407,7 +407,7 @@ async function loadSnapshotTx(tx: Tx, now: Date, activityId: string, kind: Docum
     pngs.clear();
     return {
       snapshot: {
-        activity: { id: a.id, name: a.name, kind: a.kind, organizer: a.organizerName ?? a.organizer?.name ?? null, mode: a.attendanceMode },
+        activity: { id: a.id, name: a.name, kind: a.kind, categoryCode: a.category.code, activityForm: a.activityForm, organizer: a.organizerName ?? a.organizer?.name ?? null, mode: a.attendanceMode },
         kind,
         sessions,
         entries,

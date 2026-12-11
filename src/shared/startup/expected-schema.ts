@@ -20,6 +20,7 @@ export const EXPECTED_MIGRATIONS = [
   "20261213090000_m8c_activity_log_visibility",
   "20261214090000_m941_narasumber_form_type",
   "20261214090100_m941_fgd_narasumber_constraints",
+  "20261215090000_m95_generalize_narasumber_rapat",
 ] as const;
 
 /** Tabel/kolom yang wajib ada agar layanan & pelaksana job dapat berjalan (pemeriksaan struktur ringan). */

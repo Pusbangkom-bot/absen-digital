@@ -27,6 +27,8 @@ export type FormContext = {
   closeAfterMin: number;
   /** M7: kegiatan uji coba (label UJI COBA di halaman publik). */
   trial: boolean;
+  /** M9.5: true bila kegiatan nonpelatihan ini memiliki daftar hadir Narasumber aktif. */
+  hasNarasumber: boolean;
 };
 
 /**
@@ -44,7 +46,7 @@ export async function loadFormByToken(client: Client, token: unknown): Promise<F
       closeAfterMin: true,
       enabled: true,
       location: true,
-      activity: { select: { id: true, status: true, kind: true, name: true, organizerName: true, allowOther: true, deletedAt: true, documentsClearedAt: true, trialMarkedAt: true, category: { select: { code: true } } } },
+      activity: { select: { id: true, status: true, kind: true, name: true, organizerName: true, allowOther: true, deletedAt: true, documentsClearedAt: true, trialMarkedAt: true, category: { select: { code: true } }, forms: { where: { formType: "NARASUMBER", enabled: true }, select: { id: true } } } },
     },
   });
   // Kegiatan DRAF atau dihapus logis (M5) = tautan tidak tersedia (respons generik, token tidak didaur ulang).
@@ -76,6 +78,7 @@ export async function loadFormByToken(client: Client, token: unknown): Promise<F
     openBeforeMin: f.openBeforeMin,
     closeAfterMin: f.closeAfterMin,
     trial: !!f.activity.trialMarkedAt,
+    hasNarasumber: f.activity.kind === "NONPELATIHAN" && f.activity.forms.length > 0,
   };
 }
 
@@ -150,12 +153,12 @@ export async function sessionsWithGate(client: Client, ctx: FormContext, now: Da
   return rows.map((s) => ({ s, gate: gateFor(ctx, s, now) }));
 }
 
-export function headerTitle(ctx: Pick<FormContext, "kind" | "formType"> & { categoryCode?: string }): string {
+export function headerTitle(ctx: Pick<FormContext, "kind" | "formType"> & { categoryCode?: string; hasNarasumber?: boolean }): string {
   if (ctx.formType === "SEMINAR_KIT") return "PENERIMAAN SEMINAR KIT";
   if (ctx.formType === "CHECKIN") return "CHECK-IN BUNGALOW/WISMA";
   if (ctx.formType === "NARASUMBER") return "DAFTAR HADIR NARASUMBER";
   if (ctx.kind === "PELATIHAN") return ctx.formType === "PENGAJAR" ? "DAFTAR HADIR PENGAJAR" : "DAFTAR HADIR PESERTA";
-  if (ctx.categoryCode === "FGD" && ctx.formType === "UMUM") return "DAFTAR HADIR PESERTA";
+  if (ctx.formType === "UMUM" && (ctx.hasNarasumber || (ctx.hasNarasumber === undefined && ctx.categoryCode === "FGD"))) return "DAFTAR HADIR PESERTA";
   return "DAFTAR HADIR";
 }
 

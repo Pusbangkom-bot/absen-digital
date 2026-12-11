@@ -124,8 +124,8 @@ describe("draf & token (AC-03, AC-29)", () => {
     expect(forms.map((f) => f.formType).sort()).toEqual(["PENGAJAR", "PESERTA"]);
     for (const f of forms) expect(f.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const nt = await createDraft({ createKey: randomUUID(), categoryCode: "RAPAT_KOORDINASI" }, actor);
-    expect((await db().attendanceForm.findMany({ where: { activityId: nt.id } })).map((f) => f.formType)).toEqual(["UMUM"]);
-    expect(new Set((await db().attendanceForm.findMany()).map((f) => f.token)).size).toBe(3);
+    expect((await db().attendanceForm.findMany({ where: { activityId: nt.id } })).map((f) => f.formType).sort()).toEqual(["NARASUMBER", "UMUM"]);
+    expect(new Set((await db().attendanceForm.findMany()).map((f) => f.token)).size).toBe(4);
   });
 
   it("autosave: versi naik; versi lama ditolak (dua perangkat); draf parsial boleh", async () => {
@@ -147,12 +147,12 @@ describe("draf & token (AC-03, AC-29)", () => {
     expect(e.fields?.category).toBe("CONFIRM_RESET");
     await changeCategory(id, await ver(id), "RAPAT_KOORDINASI", true, actor);
     const after = await db().attendanceForm.findMany({ where: { activityId: id } });
-    expect(after.map((f) => f.formType)).toEqual(["UMUM"]);
+    expect(after.map((f) => f.formType).sort()).toEqual(["NARASUMBER", "UMUM"]);
     expect(after.some((f) => before.some((b) => b.token === f.token))).toBe(false);
     expect(await db().rosterEntry.count({ where: { activityId: id } })).toBe(0);
-    const tokenUmum = after[0]!.token;
+    const tokenUmum = after.find((f) => f.formType === "UMUM")!.token;
     await changeCategory(id, await ver(id), "FGD", false, actor);
-    expect((await db().attendanceForm.findFirstOrThrow({ where: { activityId: id } })).token).toBe(tokenUmum);
+    expect((await db().attendanceForm.findFirstOrThrow({ where: { activityId: id, formType: "UMUM" } })).token).toBe(tokenUmum);
   });
 
   it("hapus draf: anak dihapus dalam transaksi, master & audit tetap; kegiatan terpublikasi tidak dapat dihapus", async () => {

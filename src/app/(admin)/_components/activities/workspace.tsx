@@ -66,8 +66,8 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
           ? "Pengajar · seluruh sesi pelatihan"
           : "Peserta · seluruh sesi pelatihan"
         : f.type === "NARASUMBER"
-          ? `Narasumber FGD · ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`
-          : `${hasNarasumber ? "Peserta FGD" : "Daftar hadir"} · ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`,
+          ? `Narasumber · ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`
+          : `${hasNarasumber ? "Peserta" : "Daftar hadir"} · ${a.attendanceMode === "HARIAN" ? "harian" : "satu kali"} · ${nf.format(a.counts.sessions)} sesi`,
     })),
     ...(a.auxForms ?? []).filter((f) => f.enabled).map((f) => ({ formType: f.type as FormType, title: `QR ${AUX_META[f.type].title}`, scheme: "Administrasi pendukung · satu jendela pengisian" })),
   ];
@@ -225,9 +225,9 @@ export function ActivityWorkspace({ initial, organizers }: { initial: ActivityDe
             {training ? <AuxSummaryCards activityId={a.id} refreshKey={tick} onOpen={(t) => select(t)} /> : null}
           </>
         ) : null}
-        {tab === "partisipan" ? <RosterPanel activityId={a.id} formType={training ? "PESERTA" : "UMUM"} published={a.status === "DIPUBLIKASIKAN"} noun="peserta" title={hasNarasumber ? "Peserta FGD" : "Partisipan"} onChanged={changed} refreshKey={tick} /> : null}
+        {tab === "partisipan" ? <RosterPanel activityId={a.id} formType={training ? "PESERTA" : "UMUM"} published={a.status === "DIPUBLIKASIKAN"} noun="peserta" title={hasNarasumber ? "Peserta" : "Partisipan"} onChanged={changed} refreshKey={tick} /> : null}
         {tab === "pengajar" && training ? <RosterPanel activityId={a.id} formType="PENGAJAR" published={a.status === "DIPUBLIKASIKAN"} noun="pengajar" title="Pengajar" onChanged={changed} refreshKey={tick} /> : null}
-        {tab === "narasumber" && hasNarasumber ? <RosterPanel activityId={a.id} formType="NARASUMBER" published={a.status === "DIPUBLIKASIKAN"} noun="narasumber" title="Narasumber FGD" onChanged={changed} refreshKey={tick} /> : null}
+        {tab === "narasumber" && hasNarasumber ? <RosterPanel activityId={a.id} formType="NARASUMBER" published={a.status === "DIPUBLIKASIKAN"} noun="narasumber" title="Narasumber" onChanged={changed} refreshKey={tick} /> : null}
         {tab === "jadwal" ? (
           training ? (
             <>
@@ -403,7 +403,7 @@ function SettingsTab({ a, organizers, getVersion, onSaved, onDuplicate, onDelete
               data-testid="settings-narasumber"
             />
             <span>
-              <span className="font-medium text-fg">Daftar Hadir Narasumber (FGD)</span>
+              <span className="font-medium text-fg">Daftar Hadir Narasumber</span>
               <span className="block text-fg-muted">
                 {nsOn && a.narasumber.hasEvidence
                   ? "Daftar hadir Narasumber sudah memiliki catatan kehadiran sehingga tidak dapat dinonaktifkan."

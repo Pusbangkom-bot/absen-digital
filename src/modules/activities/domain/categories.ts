@@ -18,7 +18,7 @@ export function isAuxForm(t: string): t is AuxFormType {
 
 export const CATEGORIES = [
   { code: "PELATIHAN", name: "Pelatihan", kind: "PELATIHAN" },
-  { code: "RAPAT_KOORDINASI", name: "Rapat Koordinasi", kind: "NONPELATIHAN" },
+  { code: "RAPAT_KOORDINASI", name: "Rapat", kind: "NONPELATIHAN" },
   { code: "SOSIALISASI", name: "Sosialisasi", kind: "NONPELATIHAN" },
   { code: "FGD", name: "Focus Group Discussion (FGD)", kind: "NONPELATIHAN" },
   { code: "PRODUKSI_KONTEN", name: "Produksi Konten Pembelajaran", kind: "NONPELATIHAN" },
@@ -85,11 +85,15 @@ export function categoryByCode(code: string): (typeof CATEGORIES)[number] | unde
   return CATEGORIES.find((c) => c.code === code);
 }
 
-/** Struktur daftar hadir per jenis: pelatihan PESERTA + PENGAJAR; FGD baru UMUM + NARASUMBER; nonpelatihan lain UMUM. */
-export function formTypesFor(kind: ActivityKind, categoryCode?: string | null): MainFormType[] {
+/** M9.5: seluruh kategori nonpelatihan mendukung Daftar Hadir Narasumber opsional (aktif default untuk kegiatan baru). */
+export function supportsNarasumber(kind: ActivityKind): boolean {
+  return kind === "NONPELATIHAN";
+}
+
+/** Struktur daftar hadir default per jenis: pelatihan PESERTA + PENGAJAR; nonpelatihan baru UMUM + NARASUMBER. */
+export function formTypesFor(kind: ActivityKind, _categoryCode?: string | null): MainFormType[] {
   if (kind === "PELATIHAN") return ["PESERTA", "PENGAJAR"];
-  if (categoryCode === "FGD") return ["UMUM", "NARASUMBER"];
-  return ["UMUM"];
+  return ["UMUM", "NARASUMBER"];
 }
 
 export const FORM_LABEL: Record<FormType, string> = {
@@ -107,11 +111,10 @@ export const AUX_FORM_TITLE: Record<AuxFormType, string> = {
   CHECKIN: "Check-in Bungalow/Wisma",
 };
 
-/** Label daftar hadir lengkap (tanpa "Pelatihan" ganda — prefix PDF ditangani M6). */
-export function formTitle(kind: ActivityKind, type: FormType, categoryCode?: string | null): string {
+/** Label daftar hadir lengkap (tanpa "Pelatihan" ganda — prefix PDF ditangani M6/M9.5). */
+export function formTitle(kind: ActivityKind, type: FormType, _categoryCode?: string | null): string {
   if (isAuxForm(type)) return AUX_FORM_TITLE[type];
-  if (type === "NARASUMBER") return "Narasumber FGD";
+  if (type === "NARASUMBER") return "Narasumber";
   if (kind === "PELATIHAN") return type === "PENGAJAR" ? "Pengajar Pelatihan" : "Peserta Pelatihan";
-  if (categoryCode === "FGD") return "Peserta FGD";
   return "Daftar Hadir Kegiatan";
 }

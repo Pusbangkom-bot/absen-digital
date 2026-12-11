@@ -345,9 +345,7 @@ export function ActivityWizard({ initial, organizers }: { initial: ActivityDetai
               <Notice tone="info">
                 {activity.kind === "PELATIHAN"
                   ? "Pelatihan: 2 daftar hadir — Peserta dan Pengajar. Masing-masing satu QR tetap untuk semua sesi."
-                  : activity.category.code === "FGD"
-                    ? "FGD: mendukung Daftar Hadir Peserta dan Daftar Hadir Narasumber terpisah (aktif secara default, dapat dinonaktifkan bila tidak diperlukan). Masing-masing satu QR tetap."
-                    : "Nonpelatihan: 1 daftar hadir, satu kali untuk seluruh kegiatan atau satu kali per hari. Satu QR."}
+                  : "Nonpelatihan: mendukung Daftar Hadir Peserta dan Daftar Hadir Narasumber terpisah (aktif secara default, dapat dinonaktifkan bila tidak diperlukan), satu kali untuk seluruh kegiatan atau harian. Masing-masing satu QR tetap."}
                 {activity.category.code === "LAINNYA" ? " “Kegiatan Lainnya” adalah jenis kegiatan; berbeda dari pilihan “Peserta Lainnya” (peserta tambahan) pada pengaturan absensi." : ""}
               </Notice>
             ) : (
@@ -450,7 +448,7 @@ export function ActivityWizard({ initial, organizers }: { initial: ActivityDetai
             formType={training ? "PESERTA" : "UMUM"}
             published={false}
             noun="peserta"
-            title={activity.narasumber.supported ? "2. Daftar Peserta FGD" : "2. Daftar Peserta"}
+            title="2. Daftar Peserta"
             onChanged={onChildChange}
           />
           {activity.narasumber.supported && activity.narasumber.enabled ? (
@@ -460,7 +458,7 @@ export function ActivityWizard({ initial, organizers }: { initial: ActivityDetai
               formType="NARASUMBER"
               published={false}
               noun="narasumber"
-              title="Daftar Narasumber FGD"
+              title="Daftar Narasumber"
               onChanged={onChildChange}
             />
           ) : null}
@@ -661,11 +659,11 @@ function NarasumberToggle({
           data-testid="narasumber-toggle-checkbox"
         />
         <span>
-          <span className="font-medium text-fg">Aktifkan Daftar Hadir Narasumber (FGD)</span>
+          <span className="font-medium text-fg">Aktifkan Daftar Hadir Narasumber</span>
           <span className="block text-fg-muted">
             {on && hasEvidence
               ? "Daftar hadir Narasumber sudah memiliki catatan kehadiran sehingga tidak dapat dinonaktifkan."
-              : "QR Code, daftar nama, monitoring, dokumen, dan arsip Narasumber dikelola terpisah dari Peserta. Dapat dinonaktifkan apabila FGD tidak memerlukan daftar hadir narasumber."}
+              : "QR Code, daftar nama, monitoring, dokumen, dan arsip Narasumber dikelola terpisah dari Peserta. Dapat dinonaktifkan apabila kegiatan tidak memerlukan daftar hadir narasumber."}
           </span>
         </span>
       </label>

@@ -5,7 +5,7 @@
 import { db, Prisma } from "@/shared/db";
 import { maskNip } from "@/shared/domain/nip";
 import { AppError } from "@/shared/errors";
-import { categoryByCode, categoryFilterCodes, categoryLabel, CATEGORIES, displayCategory, normalizeActivityForm, formTypesFor, isAuxForm, type ActivityKind, type CategoryCode, type FormType, type MainFormType } from "../domain/categories";
+import { categoryByCode, categoryFilterCodes, categoryLabel, CATEGORIES, displayCategory, normalizeActivityForm, formTypesFor, isAuxForm, supportsNarasumber, type ActivityKind, type CategoryCode, type FormType, type MainFormType } from "../domain/categories";
 import { timeLabel, TOLERANCE_MAX_MINUTES, type TimeLabel } from "../domain/gate";
 import { evaluatePublish, type PublishEvaluation } from "../domain/publish";
 import { addDays, dateOnly, dayDiff, isValidDate, MAX_ACTIVITY_DAYS, toDbDate, wibDate, wibInstant } from "../domain/time";
@@ -87,7 +87,7 @@ export type ActivityDetail = {
   forms: FormView[];
   /** M6.1: form administrasi pendukung yang pernah diaktifkan (aktif/nonaktif) + kesiapan. */
   auxForms: AuxFormSummary[];
-  /** M9.4.1: status daftar hadir Narasumber khusus FGD (aktif default pada FGD baru, dapat dinonaktifkan bila belum ada catatan). */
+  /** M9.5: status daftar hadir Narasumber untuk seluruh kategori nonpelatihan (aktif default untuk kegiatan baru, dapat dinonaktifkan bila belum ada catatan). */
   narasumber: { supported: boolean; enabled: boolean; formId: string | null; count: number; activeRecords: number; hasEvidence: boolean };
   counts: { participants: number; teachers: number; speakers: number; sessions: number; cancelledSessions: number; others: number };
   timeLabel: TimeLabel | null;
@@ -156,7 +156,7 @@ export async function getActivity(id: string): Promise<ActivityDetail> {
       .map((f) => ({ id: f.id, type: f.formType as MainFormType, openBeforeMin: f.openBeforeMin, closeAfterMin: f.closeAfterMin, version: f.version })),
     auxForms: a.kind === "PELATIHAN" ? await auxSummaries(db(), id) : [],
     narasumber: {
-      supported: a.kind === "NONPELATIHAN" && disp.code === "FGD",
+      supported: supportsNarasumber(a.kind),
       enabled: Boolean(nsForm?.enabled),
       formId: nsForm?.id ?? null,
       count: rc("NARASUMBER"),
@@ -287,7 +287,7 @@ export async function changeCategory(id: string, version: number, code: Category
     if (a.status !== "DRAF") throw new AppError("VALIDATION_FAILED", { message: "Jenis kegiatan terkunci setelah dipublikasikan. Buat kegiatan baru bila perlu." });
     const c = await categoryId(tx, code);
     const kindChanged = c.kind !== a.kind;
-    let reset = kindChanged;
+    const reset = kindChanged;
     if (kindChanged) {
       const [roster, sessions] = await Promise.all([tx.rosterEntry.count({ where: { activityId: id } }), tx.session.count({ where: { activityId: id } })]);
       if ((roster > 0 || sessions > 0) && !confirmReset) {
@@ -297,22 +297,6 @@ export async function changeCategory(id: string, version: number, code: Category
         });
       }
       await deleteDraftChildren(tx, id);
-    } else if (code !== "FGD") {
-      // Nonpelatihan FGD → nonpelatihan lain (DRAF): bersihkan form NARASUMBER sebelum ubah kategori (trigger DB).
-      const ns = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: id, formType: "NARASUMBER" } }, select: { id: true } });
-      if (ns) {
-        const nsRoster = await tx.rosterEntry.count({ where: { formId: ns.id } });
-        if (nsRoster > 0 && !confirmReset) {
-          throw new AppError("VALIDATION_FAILED", {
-            message: `Mengganti kategori keluar dari FGD akan menghapus ${nsRoster} entri daftar narasumber pada draf ini. Konfirmasi untuk melanjutkan.`,
-            fields: { category: "CONFIRM_RESET" },
-          });
-        }
-        await tx.sessionFormPolicy.deleteMany({ where: { formId: ns.id } });
-        await tx.rosterEntry.deleteMany({ where: { formId: ns.id } });
-        await tx.attendanceForm.delete({ where: { id: ns.id } });
-        reset = nsRoster > 0;
-      }
     }
     const r = await tx.activity.update({
       where: { id },
@@ -321,12 +305,6 @@ export async function changeCategory(id: string, version: number, code: Category
     });
     if (kindChanged) {
       await createForms(tx, id, c.kind, code);
-    } else if (code === "FGD") {
-      // Nonpelatihan lain → FGD (DRAF): bentuk daftar hadir NARASUMBER aktif default bila belum ada.
-      const existingNs = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: id, formType: "NARASUMBER" } }, select: { id: true } });
-      if (!existingNs) {
-        await tx.attendanceForm.create({ data: { activityId: id, formType: "NARASUMBER", token: generateFormToken() } });
-      }
     }
     await audit(tx, actor, { action: "activity.draft.category", activityId: id, entityType: "activity", entityId: id, changes: { category: code, kindChanged, reset } });
     return { version: r.version, reset };
@@ -368,10 +346,10 @@ export async function setOptions(id: string, version: number, opts: { attendance
 }
 
 /**
- * M9.4.1 — Aktifkan / nonaktifkan Daftar Hadir Narasumber pada kegiatan kategori FGD.
- * - Aktif default untuk FGD baru; dapat dinonaktifkan bila belum memiliki catatan kehadiran.
+ * M9.5 — Aktifkan / nonaktifkan Daftar Hadir Narasumber pada seluruh kegiatan nonpelatihan.
+ * - Aktif default untuk kegiatan nonpelatihan baru; dapat dinonaktifkan bila belum memiliki catatan kehadiran.
  * - Token QR dipertahankan saat dinonaktifkan & diaktifkan kembali (tidak pernah didaur ulang).
- * - FGD lama tanpa form NARASUMBER dapat mengaktifkannya secara eksplisit tanpa memengaruhi FGD lama lain.
+ * - Kegiatan nonpelatihan lama tanpa form NARASUMBER dapat mengaktifkannya secara eksplisit tanpa bulk backfill.
  */
 export async function setNarasumberEnabled(id: string, version: number, enabled: boolean, actor: Actor): Promise<{ version: number; enabled: boolean; formId: string | null }> {
   return db().$transaction(async (tx) => {
@@ -379,10 +357,9 @@ export async function setNarasumberEnabled(id: string, version: number, enabled:
     if (a.status !== "DRAF" && a.status !== "DIPUBLIKASIKAN") {
       throw new AppError("VALIDATION_FAILED", { message: "Kegiatan final tidak dapat diubah." });
     }
-    const cat = await tx.activity.findUniqueOrThrow({ where: { id }, select: { kind: true, category: { select: { code: true } } } });
-    const disp = displayCategory(cat.category.code, null);
-    if (cat.kind !== "NONPELATIHAN" || disp.code !== "FGD") {
-      throw new AppError("VALIDATION_FAILED", { message: "Daftar hadir Narasumber hanya tersedia untuk kegiatan kategori FGD." });
+    const cat = await tx.activity.findUniqueOrThrow({ where: { id }, select: { kind: true } });
+    if (!supportsNarasumber(cat.kind)) {
+      throw new AppError("VALIDATION_FAILED", { message: "Daftar hadir Narasumber hanya tersedia untuk kegiatan nonpelatihan." });
     }
     const existing = await tx.attendanceForm.findUnique({ where: { activityId_formType: { activityId: id, formType: "NARASUMBER" } }, select: { id: true, enabled: true } });
     let formId: string | null = existing?.id ?? null;
@@ -487,7 +464,7 @@ export type DeletePreview = {
   confirmationText: null;
 };
 
-const DELETE_FORM_LABEL: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar hadir", SEMINAR_KIT: "Penerimaan Seminar Kit", CHECKIN: "Check-in" };
+const DELETE_FORM_LABEL: Record<string, string> = { PESERTA: "Peserta", PENGAJAR: "Pengajar", UMUM: "Daftar hadir", NARASUMBER: "Narasumber", SEMINAR_KIT: "Penerimaan Seminar Kit", CHECKIN: "Check-in" };
 
 /**
  * M8 (Master Prompt M8 §4.2) — aturan hapus SERAGAM untuk semua kegiatan (mode uji coba dipensiunkan):
@@ -521,7 +498,7 @@ async function deleteFacts(client: Tx | ReturnType<typeof db>, id: string) {
       e.sessions.add(g.sessionId);
       byType.set(t, e);
     }
-    const order = ["PESERTA", "PENGAJAR", "UMUM", "SEMINAR_KIT", "CHECKIN"];
+    const order = ["PESERTA", "PENGAJAR", "UMUM", "NARASUMBER", "SEMINAR_KIT", "CHECKIN"];
     const detail = [...byType.entries()].sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0])).map(([formType, e]) => ({ formType, label: DELETE_FORM_LABEL[formType] ?? formType, active: e.active, sessions: e.sessions.size }));
     blockers.push({ code: "ACTIVE_RECORDS", message: `Masih ada ${activeRecords.toLocaleString("id-ID")} tanda tangan aktif. Hapus tanda tangan tersebut melalui Monitoring, lalu hapus kegiatan.`, action: "monitoring", detail });
   }

@@ -2,7 +2,7 @@
  * Ekspor AMAN-KLIEN modul activities: hanya domain murni (tanpa DB/infrastruktur) untuk umpan balik UI.
  * Validasi otoritatif tetap di server.
  */
-export { CATEGORIES, FORM_LABEL, formTitle, formTypesFor, type ActivityKind, type CategoryCode, type FormType } from "./domain/categories";
+export { CATEGORIES, FORM_LABEL, formTitle, formTypesFor, supportsNarasumber, type ActivityKind, type CategoryCode, type FormType } from "./domain/categories";
 export { GATE_LABEL, MODE_LABEL, TIME_LABEL, TOLERANCE_MAX_MINUTES, type GateMode, type GateState, type TimeLabel } from "./domain/gate";
 export { addDays, datesInRange, dayDiff, isValidDate, isValidTime, MAX_ACTIVITY_DAYS } from "./domain/time";
 export { TITLE_MAX } from "./domain/schedule";

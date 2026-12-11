@@ -61,9 +61,11 @@ export function evaluatePublish(s: PublishSnapshot): PublishEvaluation {
   if (!s.datesReviewed) errors.push({ code: "DATES_REVIEW", message: "Kegiatan hasil duplikasi: tinjau dan konfirmasi tanggal serta jadwal terlebih dahulu.", step: 1 });
 
   const sortedForms = [...s.forms].sort().join(",");
-  const expected = formTypesFor(s.kind).slice().sort().join(",");
-  const fgdWithSpeaker = s.kind === "NONPELATIHAN" && s.categoryCode === "FGD" && sortedForms === ["NARASUMBER", "UMUM"].join(",");
-  if (sortedForms !== expected && !fgdWithSpeaker) errors.push({ code: "FORMS", message: "Struktur daftar hadir tidak sesuai jenis kegiatan.", step: 1 });
+  const expectedTraining = formTypesFor("PELATIHAN").slice().sort().join(",");
+  const nonTrainingOnlyUmum = s.kind === "NONPELATIHAN" && sortedForms === "UMUM";
+  const nonTrainingWithSpeaker = s.kind === "NONPELATIHAN" && sortedForms === ["NARASUMBER", "UMUM"].join(",");
+  const formsValid = s.kind === "PELATIHAN" ? sortedForms === expectedTraining : nonTrainingOnlyUmum || nonTrainingWithSpeaker;
+  if (!formsValid) errors.push({ code: "FORMS", message: "Struktur daftar hadir tidak sesuai jenis kegiatan.", step: 1 });
 
   if (s.kind === "NONPELATIHAN" && !s.attendanceMode) errors.push({ code: "MODE", message: "Pilih frekuensi daftar hadir (sekali atau harian).", step: 3 });
   if (s.sessions.length === 0) errors.push({ code: "SESSIONS", message: s.kind === "PELATIHAN" ? "Tambahkan minimal satu sesi mata pelatihan." : "Lengkapi jadwal daftar hadir.", step: 3 });
@@ -83,8 +85,8 @@ export function evaluatePublish(s: PublishSnapshot): PublishEvaluation {
   if (s.kind === "PELATIHAN" && s.sessionsWithoutTeacher.length) {
     warnings.push({ code: "TEACHER_MISSING", message: `${s.sessionsWithoutTeacher.length} sesi belum memiliki pengajar. Publikasi tetap diperbolehkan.`, step: 3, sessionIds: [...s.sessionsWithoutTeacher].sort() });
   }
-  if (fgdWithSpeaker && (s.speakers ?? 0) < 1) {
-    warnings.push({ code: "SPEAKER_MISSING", message: "Daftar narasumber FGD masih kosong. Anda dapat menambahkan narasumber sekarang atau setelah publikasi, atau menonaktifkan daftar hadir narasumber bila tidak diperlukan.", step: 2 });
+  if (nonTrainingWithSpeaker && (s.speakers ?? 0) < 1) {
+    warnings.push({ code: "SPEAKER_MISSING", message: "Daftar narasumber masih kosong. Anda dapat menambahkan narasumber sekarang atau setelah publikasi, atau menonaktifkan daftar hadir narasumber bila tidak diperlukan.", step: 2 });
   }
   for (const w of analysis.warnings) {
     if (w.type === "SAME_TITLE_SAME_DAY") {

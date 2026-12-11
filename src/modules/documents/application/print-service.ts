@@ -180,6 +180,8 @@ async function loadLiveSnapshotLight(
           name: true,
           kind: true,
           status: true,
+          activityForm: true,
+          category: { select: { code: true } },
           organizerName: true,
           organizer: { select: { name: true } },
           attendanceMode: true,
@@ -307,7 +309,7 @@ async function loadLiveSnapshotLight(
       const organizer = a.organizerName ?? a.organizer?.name ?? null;
       return {
         snapshot: {
-          activity: { id: a.id, name: a.name, kind: a.kind, organizer, mode: a.attendanceMode },
+          activity: { id: a.id, name: a.name, kind: a.kind, categoryCode: a.category.code, activityForm: a.activityForm, organizer, mode: a.attendanceMode },
           kind,
           sessions,
           entries,
@@ -433,7 +435,7 @@ async function buildDocumentSnapshotFromArchive(
 
   const act = manifest.snapshot.activity;
   return {
-    activity: { id: act.id, name: act.name, kind: act.kind, organizer: act.organizer, mode: act.mode },
+    activity: { id: act.id, name: act.name, kind: act.kind, categoryCode: act.categoryCode, activityForm: act.activityForm, organizer: act.organizer, mode: act.mode },
     kind,
     sessions: frozen.sessions,
     entries: frozen.entries,

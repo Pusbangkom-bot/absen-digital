@@ -10,14 +10,14 @@ import { publicFormUrl, qrMatrix } from "@/modules/activities/infrastructure/qr"
 import { generateFormToken } from "@/modules/activities/infrastructure/token";
 
 describe("kategori (DEC-108)", () => {
-  // M8 (DEC-190) menggantikan delapan kategori DEC-108: enam jenis kegiatan; kategori lama dipetakan (uji m8-deletion).
+  // M8 (DEC-190) + M9.5: enam jenis kegiatan (Rapat Koordinasi → Rapat); kategori lama dipetakan (uji m8-deletion).
   it("enam jenis kegiatan; hanya Pelatihan mode pelatihan", () => {
-    expect(CATEGORIES.map((c) => c.name)).toEqual(["Pelatihan", "Rapat Koordinasi", "Sosialisasi", "Focus Group Discussion (FGD)", "Produksi Konten Pembelajaran", "Kegiatan Lainnya"]);
+    expect(CATEGORIES.map((c) => c.name)).toEqual(["Pelatihan", "Rapat", "Sosialisasi", "Focus Group Discussion (FGD)", "Produksi Konten Pembelajaran", "Kegiatan Lainnya"]);
     expect(CATEGORIES.filter((c) => c.kind === "PELATIHAN").map((c) => c.code)).toEqual(["PELATIHAN"]);
   });
-  it("struktur daftar hadir: pelatihan 2 (Peserta, Pengajar), nonpelatihan 1 (UMUM); tanpa 'Pelatihan' ganda", () => {
+  it("struktur daftar hadir default: pelatihan 2 (Peserta, Pengajar), nonpelatihan 2 (UMUM, NARASUMBER); tanpa 'Pelatihan' ganda", () => {
     expect(formTypesFor("PELATIHAN")).toEqual(["PESERTA", "PENGAJAR"]);
-    expect(formTypesFor("NONPELATIHAN")).toEqual(["UMUM"]);
+    expect(formTypesFor("NONPELATIHAN")).toEqual(["UMUM", "NARASUMBER"]);
     expect(formTitle("PELATIHAN", "PENGAJAR")).toBe("Pengajar Pelatihan");
   });
 });

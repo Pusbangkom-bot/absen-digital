@@ -1,5 +1,5 @@
 import { hariTanggalIndonesia, parseLocalDate, rentangWaktu, tanggalIndonesia } from "@/shared/time";
-import { fgdNarasumberActivityName, trainingActivityName } from "./activity-name";
+import { narasumberActivityName, trainingActivityName } from "./activity-name";
 import { LABEL_HARI_TANGGAL, PENGAJAR_COLUMNS, PESERTA_COLUMNS } from "./build-model";
 import type { ColumnDef, DocumentModel, DocumentRow, DocumentSection, Orientation } from "./model";
 import { KIT_PDF_COLUMNS } from "@/modules/activities/client";
@@ -57,7 +57,7 @@ export type DocRecord = {
 };
 
 export type DocumentSnapshot = {
-  activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; organizer: string | null; mode: "SEKALI" | "HARIAN" | null };
+  activity: { id: string; name: string; kind: "PELATIHAN" | "NONPELATIHAN"; categoryCode?: string | null; activityForm?: string | null; organizer: string | null; mode: "SEKALI" | "HARIAN" | null };
   kind: DocumentKind;
   sessions: DocSession[];
   entries: DocEntry[];
@@ -341,7 +341,7 @@ export function* operationalDocumentSteps(snap: DocumentSnapshot, orientation: O
     if (snap.activity.mode === "SEKALI" && sessions.length !== 1) throw new DocumentBuildError([{ code: "SEKALI_SESSION_COUNT", count: sessions.length }]);
     const isNarasumber = snap.kind === "NARASUMBER";
     const others = isNarasumber ? [] : snap.entries.filter((e) => e.status === "ACTIVE" && e.origin === "LAINNYA").sort((a, b) => a.nameOrder - b.nameOrder);
-    const activityName = isNarasumber ? fgdNarasumberActivityName(snap.activity.name) : snap.activity.name.trim().replace(/\s+/g, " ");
+    const activityName = isNarasumber ? narasumberActivityName(snap.activity.name, snap.activity.categoryCode, snap.activity.activityForm) : snap.activity.name.trim().replace(/\s+/g, " ");
     for (const s of sessions) {
       let H = 0;
       const rows = registered.map((e, i) => {

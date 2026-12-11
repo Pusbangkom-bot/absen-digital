@@ -102,7 +102,7 @@ describe("M8.1 — jenis kegiatan", () => {
     await db().$executeRaw`UPDATE "activity" SET "category_id" = (SELECT "id" FROM "activity_category" WHERE "code" = 'RAPAT') WHERE "id" = ${r.id}::uuid`;
     await db().$executeRaw`UPDATE "activity" SET "category_id" = (SELECT "id" FROM "activity_category" WHERE "code" = 'BENCHMARKING') WHERE "id" = ${b.id}::uuid`;
     const ar = await getActivity(r.id);
-    expect([ar.category.code, ar.category.sourceCode, ar.category.label, ar.category.legacy]).toEqual(["RAPAT_KOORDINASI", "RAPAT", "Rapat Koordinasi", true]);
+    expect([ar.category.code, ar.category.sourceCode, ar.category.label, ar.category.legacy]).toEqual(["RAPAT_KOORDINASI", "RAPAT", "Rapat", true]);
     const ab = await getActivity(b.id);
     expect([ab.category.code, ab.category.label]).toEqual(["LAINNYA", "Kegiatan Lainnya · Benchmarking"]);
     expect((await listActivities({ category: "RAPAT_KOORDINASI" })).items.map((i) => i.id)).toEqual([r.id]);

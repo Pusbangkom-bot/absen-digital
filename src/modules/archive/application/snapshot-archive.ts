@@ -277,7 +277,7 @@ async function collectKindSnapshot(
 
   const auxMeta = aux ? { location: form.location, currentKit: (kitNow?.items ?? []).map((i) => ({ label: i.label })) } : undefined;
   const docSnapshot: DocumentSnapshot = {
-    activity: { id: activity.id, name: activity.name, kind: activity.kind, organizer: activity.organizer, mode: activity.mode },
+    activity: { id: activity.id, name: activity.name, kind: activity.kind, categoryCode: activity.categoryCode, activityForm: activity.activityForm, organizer: activity.organizer, mode: activity.mode },
     kind,
     sessions,
     entries,
